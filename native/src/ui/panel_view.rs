@@ -18,7 +18,7 @@ use gpui_kit::{
 };
 use opendive_window::menu::{self, Place};
 
-use crate::desktop::{Message, Mode, Shot, Spot};
+use crate::desktop::{Message, Mode, PointerSpeed, Shot, Spot};
 use crate::model_settings::{CUSTOM, PROVIDERS, Said};
 use crate::panel::{Answer, Entry, LEVELS, Offer, Page, Panel, Voice, is_spoken};
 use crate::preview::{Area as PictureArea, frame_point};
@@ -914,6 +914,45 @@ impl PanelView {
             None => model_row,
         };
         let mut card = group(s).child(model_row);
+        let speed = settings.cursor_speed.speed();
+        let mut speed_row = controls::row("Cursor speed", Some("How quickly OpenDive moves the pointer".into()), s);
+        for each in [PointerSpeed::Slow, PointerSpeed::Normal, PointerSpeed::Fast] {
+            let chosen = speed == each;
+            let id = match each {
+                PointerSpeed::Slow => "cursor-speed-slow",
+                PointerSpeed::Normal => "cursor-speed-normal",
+                PointerSpeed::Fast => "cursor-speed-fast",
+            };
+            speed_row = speed_row.child(
+                push_button(
+                    id,
+                    each.label(),
+                    if chosen { Kind::Default } else { Kind::Plain },
+                    true,
+                    s,
+                    self.handle(id, cx).as_ref(),
+                )
+                .aria_description(if chosen {
+                    "Currently selected cursor speed"
+                } else {
+                    "Select this cursor speed"
+                })
+                .on_click(self.on(cx, move |panel| {
+                    if let Some(settings) = panel.settings_mut() {
+                        settings.cursor_speed.choose(each);
+                    }
+                })),
+            );
+        }
+        card = card.child(speed_row);
+        if !settings.cursor_speed.problem().is_empty() {
+            card = card.child(
+                div()
+                    .px(px(12.))
+                    .pb(px(10.))
+                    .child(controls::note(settings.cursor_speed.problem().to_owned(), c.danger, s)),
+            );
+        }
         let shortcut = &settings.shortcut;
         if shortcut.shown() {
             let mut row = controls::row("Shortcut", Some("Shows or hides Opendive".into()), s);
