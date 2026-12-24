@@ -915,35 +915,27 @@ impl PanelView {
         };
         let mut card = group(s).child(model_row);
         let speed = settings.cursor_speed.speed();
-        let mut speed_row = controls::row("Cursor speed", Some("How quickly OpenDive moves the pointer".into()), s);
-        for each in [PointerSpeed::Slow, PointerSpeed::Normal, PointerSpeed::Fast] {
-            let chosen = speed == each;
-            let id = match each {
-                PointerSpeed::Slow => "cursor-speed-slow",
-                PointerSpeed::Normal => "cursor-speed-normal",
-                PointerSpeed::Fast => "cursor-speed-fast",
-            };
-            speed_row = speed_row.child(
-                push_button(
-                    id,
-                    each.label(),
-                    if chosen { Kind::Default } else { Kind::Plain },
-                    true,
-                    s,
-                    self.handle(id, cx).as_ref(),
-                )
-                .aria_description(if chosen {
-                    "Currently selected cursor speed"
-                } else {
-                    "Select this cursor speed"
-                })
-                .on_click(self.on(cx, move |panel| {
+        let speeds = [
+            (PointerSpeed::Slow, "Slow"),
+            (PointerSpeed::Normal, "Normal"),
+            (PointerSpeed::Fast, "Fast"),
+        ];
+        let focus = ["cursor-speed-slow", "cursor-speed-normal", "cursor-speed-fast"]
+            .into_iter()
+            .map(|id| self.handle(id, cx))
+            .collect();
+        let change = speeds
+            .iter()
+            .map(|&(speed, _)| {
+                self.listener(cx, move |panel| {
                     if let Some(settings) = panel.settings_mut() {
-                        settings.cursor_speed.choose(each);
+                        settings.cursor_speed.choose(speed);
                     }
-                })),
-            );
-        }
+                })
+            })
+            .collect();
+        let speed_picker = segmented("cursor-speed", "Cursor speed", &speeds, speed, true, 150., s, focus, change);
+        let speed_row = controls::row("Cursor speed", Some("How quickly OpenDive moves the pointer".into()), s).child(speed_picker);
         card = card.child(speed_row);
         if !settings.cursor_speed.problem().is_empty() {
             card = card.child(
