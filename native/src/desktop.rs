@@ -7,7 +7,9 @@
 
 use std::sync::Arc;
 
-pub use opendive_core::{Display, Ending, Mode, Point, Size, Spot, Step};
+use serde::{Deserialize, Serialize};
+
+pub use opendive_core::{Display, Ending, Mode, NoiseFilter, PhrasePause, PhraseSettings, Point, Size, Spot, SpeechThreshold, Step};
 pub use opendive_model::codex::{Offered, State as CodexState};
 pub use opendive_model::ollama::State as OllamaState;
 pub use opendive_model::{Provider, Spent};
@@ -29,6 +31,15 @@ pub struct Shot {
     /// The picture, as a JPEG.
     pub preview: Arc<[u8]>,
     pub took_ms: u64,
+}
+
+/// Voice input behavior saved on this computer.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VoicePreferences {
+    pub activity: PhraseSettings,
+    /// When true, recognized words go into the composer for review and editing before submission.
+    pub review_transcript: bool,
 }
 
 /// The setup saved in the app. The key itself never comes back: only how it ends, or nothing for
@@ -74,6 +85,10 @@ pub enum Progress {
     /// The screen is being looked at and the model asked. Turns count from 1. `esc`: the Esc key
     /// will stop the run, as another program may hold it.
     Asking { turn: usize, esc: bool },
+    /// Provisional text from the model, shown while its answer is still being generated.
+    TextDelta(String),
+    /// The model has finished its answer; provisional text can be removed before steps are shown.
+    Replied,
     /// A command, carried out or in dry-run only shown.
     Step(Step),
     /// A line the model wrote that could not be carried out.
@@ -136,6 +151,14 @@ pub trait Desktop {
     fn model(&self) -> Result<String, String>;
     /// The setup saved in the app, or nothing when none was.
     fn settings(&self) -> Option<Saved>;
+    /// Voice input preferences, with defaults when none were saved.
+    fn voice_preferences(&self) -> VoicePreferences {
+        VoicePreferences::default()
+    }
+    /// Saves voice input preferences.
+    fn save_voice_preferences(&self, _settings: VoicePreferences) -> Result<(), String> {
+        Ok(())
+    }
     /// Saves a setup, or says why it was not saved.
     fn save_settings(&self, change: Change) -> Result<(), String>;
     /// Deletes the saved setup, key and all.

@@ -15,14 +15,14 @@ use std::time::{Duration, Instant};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use opendive_core::log as words;
 use opendive_core::{
-    Agent, Command, Consent, Ending, Error, Event, Executor, FRAME_WIDTH, Mode, Model, ModelError, Phrases, Said, Session, Sound, Step,
-    Stop, Written,
+    Agent, Command, Consent, Ending, Error, Event, Executor, FRAME_WIDTH, Mode, Model, ModelError, Phrases, Said, Session, Sound,
+    Step, Stop, Written,
 };
 use opendive_model::{ChatModel, CodexModel, Config, OllamaModel, Provider, Settings, SpeechModel, Spent, codex, ollama, update};
 use opendive_platform::{Listening, SystemControls, SystemLauncher, SystemScreen};
 use opendive_whisper::{Whisper, download};
 
-use crate::desktop::{Change, Desktop, Message, Progress, Saved, Shot, Summon};
+use crate::desktop::{Change, Desktop, Message, Progress, Saved, Shot, Summon, VoicePreferences};
 use crate::hotkeys::{Keys, Pressed};
 use crate::input::MainInput;
 use crate::log;
@@ -148,6 +148,25 @@ impl Folders {
 
     fn voice(&self) -> PathBuf {
         self.local.join(download::NAME)
+    }
+
+    fn voice_preferences(&self) -> PathBuf {
+        self.config.join("voice-preferences.json")
+    }
+
+    fn read_voice_preferences(&self) -> VoicePreferences {
+        std::fs::read(self.voice_preferences())
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    fn save_voice_preferences(&self, settings: VoicePreferences) -> Result<(), String> {
+        let file = self.voice_preferences();
+        std::fs::create_dir_all(&self.config)
+            .and_then(|()| serde_json::to_vec_pretty(&settings).map_err(std::io::Error::other))
+            .and_then(|bytes| std::fs::write(&file, bytes))
+            .map_err(|error| format!("Voice activity settings could not be saved: {error}"))
     }
 }
 
@@ -283,6 +302,14 @@ impl Desktop for SystemDesktop {
             key_end: settings.key_end().to_owned(),
             address: settings.address.clone().unwrap_or_default(),
         })
+    }
+
+    fn voice_preferences(&self) -> VoicePreferences {
+        self.desk.folders.read_voice_preferences()
+    }
+
+    fn save_voice_preferences(&self, settings: VoicePreferences) -> Result<(), String> {
+        self.desk.folders.save_voice_preferences(settings)
     }
 
     fn save_settings(&self, change: Change) -> Result<(), String> {
@@ -512,6 +539,7 @@ impl Desk {
             }
             match event {
                 Event::Asking { turn } => self.signals.tell(Progress::Asking { turn, esc }),
+                Event::TextDelta(text) => self.signals.tell(Progress::TextDelta(text.to_owned())),
                 Event::Aim(step) => self.show(step),
                 Event::Step(step) => {
                     self.took(step);
@@ -533,7 +561,8 @@ impl Desk {
                     self.signals.send(Signal::Raise);
                     self.signals.send(Signal::Call);
                 }
-                Event::Replied | Event::Answered { .. } => {}
+                Event::Replied => self.signals.tell(Progress::Replied),
+                Event::Answered { .. } => {}
             }
         };
         // Without this the panel would never hear how a run ended that broke.
@@ -560,9 +589,10 @@ impl Desk {
             old.store(false, Ordering::Relaxed);
         }
         let signals = self.signals.clone();
+        let voice_preferences = self.folders.read_voice_preferences();
         // The microphone is read by a thread of its own, and closed when that thread ends.
         thread::spawn(move || {
-            let mut phrases = Phrases::default();
+            let mut phrases = Phrases::with_settings(voice_preferences.activity);
             let started = Instant::now();
             let mut sounded = false;
             while open.load(Ordering::Relaxed) {

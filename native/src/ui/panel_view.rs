@@ -18,7 +18,7 @@ use gpui_kit::{
 };
 use opendive_window::menu::{self, Place};
 
-use crate::desktop::{Message, Mode, Shot, Spot};
+use crate::desktop::{Message, Mode, NoiseFilter, PhrasePause, Shot, SpeechThreshold, Spot};
 use crate::model_settings::{CUSTOM, PROVIDERS, Said};
 use crate::panel::{Answer, Entry, LEVELS, Offer, Page, Panel, Voice, is_spoken};
 use crate::preview::{Area as PictureArea, frame_point};
@@ -955,6 +955,93 @@ impl PanelView {
                 );
             }
         }
+        let threshold_options = [
+            (SpeechThreshold::Quiet, "Soft"),
+            (SpeechThreshold::Normal, "Normal"),
+            (SpeechThreshold::Loud, "Loud"),
+        ];
+        let threshold = segmented(
+            "speech-threshold",
+            "Minimum voice level",
+            &threshold_options,
+            settings.voice_preferences.activity.threshold,
+            true,
+            160.,
+            s,
+            (0..threshold_options.len()).map(|index| self.handle(format!("speech-threshold-{index}"), cx)).collect(),
+            threshold_options.iter().map(|(value, _)| {
+                let value = *value;
+                self.listener(cx, move |panel| panel.set_speech_threshold(value))
+            }).collect(),
+        );
+        let noise_options = [
+            (NoiseFilter::Less, "Light"),
+            (NoiseFilter::Balanced, "Balanced"),
+            (NoiseFilter::More, "Strong"),
+        ];
+        let noise = segmented(
+            "noise-filter",
+            "Background noise filter",
+            &noise_options,
+            settings.voice_preferences.activity.noise_filter,
+            true,
+            160.,
+            s,
+            (0..noise_options.len()).map(|index| self.handle(format!("noise-filter-{index}"), cx)).collect(),
+            noise_options.iter().map(|(value, _)| {
+                let value = *value;
+                self.listener(cx, move |panel| panel.set_noise_filter(value))
+            }).collect(),
+        );
+        let pause_options = [
+            (PhrasePause::Short, "0.5 s"),
+            (PhrasePause::Normal, "0.9 s"),
+            (PhrasePause::Long, "1.4 s"),
+        ];
+        let pause = segmented(
+            "phrase-pause",
+            "Pause before send",
+            &pause_options,
+            settings.voice_preferences.activity.pause,
+            true,
+            160.,
+            s,
+            (0..pause_options.len()).map(|index| self.handle(format!("phrase-pause-{index}"), cx)).collect(),
+            pause_options.iter().map(|(value, _)| {
+                let value = *value;
+                self.listener(cx, move |panel| panel.set_phrase_pause(value))
+            }).collect(),
+        );
+        let review_options = [(true, "Review first"), (false, "Send now")];
+        let review = segmented(
+            "voice-transcript-review",
+            "Voice transcript handling",
+            &review_options,
+            settings.voice_preferences.review_transcript,
+            true,
+            160.,
+            s,
+            (0..review_options.len()).map(|index| self.handle(format!("voice-transcript-review-{index}"), cx)).collect(),
+            review_options.iter().map(|(value, _)| {
+                let value = *value;
+                self.listener(cx, move |panel| panel.set_review_transcript(value))
+            }).collect(),
+        );
+        card = card
+            .child(rule(s))
+            .child(controls::row("Voice activity", Some("Changes apply the next time you open Talk.".into()), s))
+            .child(controls::row("Voice level", Some("Accept softer speech or filter quiet sounds.".into()), s).child(threshold))
+            .child(controls::row("Noise filter", Some("Stronger settings reduce steady background noise.".into()), s).child(noise))
+            .child(controls::row("End pause", Some("Wait for quiet before sending the phrase.".into()), s).child(pause))
+            .child(controls::row("Voice transcript", Some("Review and edit first, or send immediately.".into()), s).child(review));
+        if !settings.voice_preferences_problem.is_empty() {
+            card = card.child(
+                div()
+                    .px(px(12.))
+                    .pb(px(10.))
+                    .child(controls::note(settings.voice_preferences_problem.clone(), c.danger, s)),
+            );
+        }
         // The folder is opened where the system shows files: named as the system names it.
         let open = if s.platform == Platform::Mac {
             "Show in Finder"
@@ -1469,6 +1556,16 @@ fn entry_line(entry: &Entry, now: bool, s: Style) -> (String, Node, gpui_kit::An
                 .flex_1()
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(text.clone())
+                .into_any_element(),
+        ),
+        Entry::Draft(text) => (
+            format!("Model: {text}"),
+            Node::Step { color: c.tertiary, done: false },
+            div()
+                .min_w_0()
+                .flex_1()
+                .text_color(c.secondary)
+                .child(format!("Model: {text}"))
                 .into_any_element(),
         ),
         Entry::Spent(text) => (

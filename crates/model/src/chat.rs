@@ -74,6 +74,62 @@ impl<T: Transport> Model for ChatModel<T> {
         reply_text(&body).ok_or_else(|| answer.unreadable())
     }
 
+    fn next_stream(&mut self, ask: &Ask<'_>, on_delta: &mut dyn FnMut(&str)) -> Result<String, ModelError> {
+        let mut request = self.body(ask)?;
+        request["stream"] = Value::Bool(true);
+        let bytes = request.to_string();
+        let mut stream = SseReply::default();
+        let mut parse_error = None;
+        let answer = self
+            .transport
+            .post_stream(&self.config.url, self.config.key(), JSON, bytes.as_bytes(), &mut |chunk| {
+                if parse_error.is_none() {
+                    if let Err(error) = stream.push(chunk, on_delta) {
+                        parse_error = Some(error);
+                    }
+                }
+                parse_error.is_none() && !stream.done
+            })
+            .map_err(ModelError::Unreachable)?;
+
+        if let Some(error) = parse_error {
+            return Err(error);
+        }
+        if !(200..300).contains(&answer.status) {
+            return match answer.json() {
+                Err(error) => Err(sightless(error)),
+                Ok(_) => Err(answer.unreadable()),
+            };
+        }
+
+        // A custom Transport may not implement streaming. Its default sends one complete JSON
+        // response through the callback, which remains a valid compatibility path.
+        if !stream.saw_sse && !answer.body.is_empty() {
+            let body = answer.json().map_err(sightless)?;
+            if let Some(spent) = Spent::on(&body, self.config.provider) {
+                (self.on_spent)(spent);
+            }
+            let reply = reply_text(&body).ok_or_else(|| answer.unreadable())?;
+            if reply.is_empty() {
+                return Err(ModelError::Blank);
+            }
+            on_delta(&reply);
+            return Ok(reply);
+        }
+
+        stream.finish(on_delta)?;
+        if let Some(body) = stream.usage.as_ref()
+            && let Some(spent) = Spent::on(body, self.config.provider)
+        {
+            (self.on_spent)(spent);
+        }
+        if stream.reply.is_empty() {
+            Err(ModelError::Blank)
+        } else {
+            Ok(stream.reply)
+        }
+    }
+
     /// Gemini was taught to point from 0 to 1000, and does so even when it is asked for pixels.
     fn scale(&self) -> Scale {
         if self.config.model.to_ascii_lowercase().contains("gemini") {
@@ -81,6 +137,122 @@ impl<T: Transport> Model for ChatModel<T> {
         } else {
             Scale::Pixels
         }
+    }
+}
+
+/// A small SSE decoder. It buffers bytes until complete lines so UTF-8 code points may span
+/// network reads without being corrupted. Only complete `data:` events reach the UI.
+#[derive(Default)]
+struct SseReply {
+    pending: Vec<u8>,
+    data: Vec<String>,
+    reply: String,
+    usage: Option<Value>,
+    saw_sse: bool,
+    event_name: String,
+    done: bool,
+}
+
+impl SseReply {
+    fn push(&mut self, chunk: &[u8], on_delta: &mut dyn FnMut(&str)) -> Result<(), ModelError> {
+        if self.done {
+            return Ok(());
+        }
+        self.pending.extend_from_slice(chunk);
+        while let Some(end) = self.pending.iter().position(|byte| *byte == b'\n') {
+            let mut line: Vec<u8> = self.pending.drain(..=end).collect();
+            line.pop();
+            if line.last() == Some(&b'\r') {
+                line.pop();
+            }
+            let line = std::str::from_utf8(&line).map_err(|error| ModelError::Unreadable(error.to_string()))?;
+            self.line(line, on_delta)?;
+            if self.done {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    fn line(&mut self, line: &str, on_delta: &mut dyn FnMut(&str)) -> Result<(), ModelError> {
+        if line.is_empty() {
+            return self.event(on_delta);
+        }
+        if let Some(data) = line.strip_prefix("data:") {
+            self.saw_sse = true;
+            self.data.push(data.strip_prefix(' ').unwrap_or(data).to_owned());
+        } else if let Some(name) = line.strip_prefix("event:") {
+            self.event_name = name.trim().to_owned();
+        }
+        Ok(())
+    }
+
+    fn event(&mut self, on_delta: &mut dyn FnMut(&str)) -> Result<(), ModelError> {
+        if self.data.is_empty() {
+            if self.event_name == "error" {
+                self.event_name.clear();
+                return Err(ModelError::Refused { status: 200, message: "the server sent an empty error event".to_owned() });
+            }
+            self.event_name.clear();
+            return Ok(());
+        }
+        let data = self.data.join("\n");
+        self.data.clear();
+        if self.event_name == "error" {
+            self.event_name.clear();
+            let parsed: Value = serde_json::from_str(&data).unwrap_or(Value::Null);
+            let message = parsed
+                .get("error")
+                .and_then(|error| error.get("message").or(Some(error)))
+                .and_then(Value::as_str)
+                .or_else(|| parsed.get("message").and_then(Value::as_str))
+                .unwrap_or(&data)
+                .to_owned();
+            return Err(ModelError::Refused { status: 200, message });
+        }
+        self.event_name.clear();
+        if data == "[DONE]" {
+            self.done = true;
+            return Ok(());
+        }
+        let body: Value = serde_json::from_str(&data).map_err(|error| ModelError::Unreadable(error.to_string()))?;
+        if let Some(message) = body.get("error").and_then(|error| error.get("message").or(Some(error))).and_then(Value::as_str) {
+            return Err(ModelError::Refused { status: 200, message: message.to_owned() });
+        }
+        if let Some(text) = delta_text(&body) {
+            if !text.is_empty() {
+                self.reply.push_str(&text);
+                on_delta(&text);
+            }
+        }
+        if body.get("usage").is_some() {
+            self.usage = Some(body);
+        }
+        Ok(())
+    }
+
+    fn finish(&mut self, on_delta: &mut dyn FnMut(&str)) -> Result<(), ModelError> {
+        if self.done {
+            return Ok(());
+        }
+        if !self.pending.is_empty() {
+            let pending = std::mem::take(&mut self.pending);
+            let line = std::str::from_utf8(&pending).map_err(|error| ModelError::Unreadable(error.to_string()))?;
+            self.line(line.trim_end_matches('\r'), on_delta)?;
+        }
+        self.event(on_delta)
+    }
+}
+
+fn delta_text(body: &Value) -> Option<String> {
+    let delta = body.get("choices")?.get(0)?.get("delta")?;
+    match delta.get("content").unwrap_or(&Value::Null) {
+        Value::String(text) => Some(text.clone()),
+        Value::Array(parts) => {
+            let text: String = parts.iter().filter_map(|part| part.get("text")?.as_str()).collect();
+            Some(text)
+        }
+        _ => None,
     }
 }
 

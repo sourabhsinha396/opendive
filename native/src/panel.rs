@@ -7,7 +7,9 @@ use std::rc::Rc;
 
 use opendive_core::{Command, Ending, Mode, Point, Spot, Step};
 
-use crate::desktop::{Desktop, Message, Opening, Progress, Shot, Spent, message_of};
+use crate::desktop::{
+    Desktop, Message, NoiseFilter, Opening, PhrasePause, Progress, Shot, SpeechThreshold, Spent, VoicePreferences, message_of,
+};
 use crate::model_settings::{Done, ModelSettings};
 use crate::shortcut::{KeyPress, ShortcutSetting};
 use crate::spent::spent_text;
@@ -57,6 +59,8 @@ pub enum Entry {
     },
     /// The person's own words, at the start or while the goal was worked on.
     Said(String),
+    /// Provisional model output, removed once the complete answer has been received.
+    Draft(String),
     Spent(String),
 }
 
@@ -76,6 +80,7 @@ impl Entry {
                 parts.join(" ")
             }
             Self::Asked(text) | Self::Said(text) | Self::Spent(text) => text.clone(),
+            Self::Draft(text) => format!("Model: {text}"),
             Self::Note { text, about: None } => text.clone(),
             Self::Note { text, about: Some(about) } => format!("{text} {about}"),
         }
@@ -131,6 +136,8 @@ impl Answer {
 /// The settings: one row each. One that takes more than a row, as the model does, has a page of its own.
 pub struct SettingsView {
     pub shortcut: ShortcutSetting,
+    pub voice_preferences: VoicePreferences,
+    pub voice_preferences_problem: String,
     /// Why the log could not be opened.
     pub log_problem: String,
 }
@@ -165,6 +172,8 @@ pub struct Panel {
     spent: Spent,
     error: String,
     voice: Voice,
+    /// Whether recognized speech is staged for review instead of sent right away.
+    review_transcript: bool,
     /// How loud the microphone was lately, oldest first, while it is open.
     levels: VecDeque<f32>,
     offer: Option<Offer>,
@@ -220,6 +229,7 @@ impl Panel {
             spent: Spent::default(),
             error: String::new(),
             voice: Voice::Off,
+            review_transcript: false,
             levels: VecDeque::new(),
             offer: None,
             pages: Vec::new(),
@@ -410,6 +420,43 @@ impl Panel {
         self.settings.as_mut().filter(|_| shown)
     }
 
+    pub fn set_speech_threshold(&mut self, value: SpeechThreshold) {
+        let Some(mut settings) = self.settings().map(|view| view.voice_preferences) else { return };
+        settings.activity.threshold = value;
+        self.save_voice_preferences(settings);
+    }
+
+    pub fn set_noise_filter(&mut self, value: NoiseFilter) {
+        let Some(mut settings) = self.settings().map(|view| view.voice_preferences) else { return };
+        settings.activity.noise_filter = value;
+        self.save_voice_preferences(settings);
+    }
+
+    pub fn set_phrase_pause(&mut self, value: PhrasePause) {
+        let Some(mut settings) = self.settings().map(|view| view.voice_preferences) else { return };
+        settings.activity.pause = value;
+        self.save_voice_preferences(settings);
+    }
+
+    pub fn set_review_transcript(&mut self, value: bool) {
+        let Some(mut settings) = self.settings().map(|view| view.voice_preferences) else { return };
+        settings.review_transcript = value;
+        self.save_voice_preferences(settings);
+    }
+
+    fn save_voice_preferences(&mut self, settings: VoicePreferences) {
+        let result = self.desktop.save_voice_preferences(settings);
+        if let Some(view) = self.settings_mut() {
+            match result {
+                Ok(()) => {
+                    view.voice_preferences = settings;
+                    view.voice_preferences_problem.clear();
+                }
+                Err(problem) => view.voice_preferences_problem = problem,
+            }
+        }
+    }
+
     pub fn model_settings(&self) -> Option<&ModelSettings> {
         self.model_settings.as_ref().filter(|_| self.page() == Some(Page::Model))
     }
@@ -461,6 +508,18 @@ impl Panel {
 
     fn progress(&mut self, progress: Progress) {
         match progress {
+            Progress::TextDelta(text) => {
+                self.asking = true;
+                if let Some(Entry::Draft(draft)) = self.entries.last_mut() {
+                    draft.push_str(&text);
+                } else {
+                    self.entries.push(Entry::Draft(text));
+                }
+            }
+            Progress::Replied => {
+                self.asking = false;
+                self.entries.retain(|entry| !matches!(entry, Entry::Draft(_)));
+            }
             Progress::Asking { turn, esc } => {
                 if turn == 1 {
                     // The goal is with the model now. The box is free for what the person says next.
@@ -569,6 +628,10 @@ impl Panel {
             PRESS_YES.clone_into(&mut self.error);
             return;
         }
+        if self.review_transcript {
+            self.write(words);
+            return;
+        }
         if self.working {
             if !self.steer(words) {
                 self.write(words);
@@ -607,6 +670,7 @@ impl Panel {
     }
 
     fn ended(&mut self, sent: Result<Option<Ending>, String>) {
+        self.entries.retain(|entry| !matches!(entry, Entry::Draft(_)));
         let Some(line) = self.sent.take() else { return };
         match sent {
             Ok(ending) => {
@@ -775,6 +839,7 @@ impl Panel {
             self.desktop.stop_listening();
             return;
         }
+        self.review_transcript = self.desktop.voice_preferences().review_transcript;
         self.voice = Voice::Listening;
         self.levels.clear();
         self.error.clear();
@@ -971,6 +1036,8 @@ impl Panel {
         }
         self.settings = (now == Some(Page::Settings)).then(|| SettingsView {
             shortcut: ShortcutSetting::new(Rc::clone(&self.desktop), self.mac),
+            voice_preferences: self.desktop.voice_preferences(),
+            voice_preferences_problem: String::new(),
             log_problem: String::new(),
         });
         self.model_settings = (now == Some(Page::Model)).then(|| ModelSettings::new(Rc::clone(&self.desktop)));

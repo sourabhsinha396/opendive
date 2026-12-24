@@ -13,6 +13,7 @@ use opendive_core::{Ending, Mode, Place, Point, Spot, Step, Written};
 
 use crate::desktop::{
     Change, CodexState, Desktop, Display, Message, OllamaState, Opening, Progress, Provider, Saved, Shot, Size, Spent, Summon,
+    VoicePreferences,
 };
 
 /// A 1280×720 picture of a 1920×1080 screen. Its JPEG is a stand-in: tests never hold a real one.
@@ -90,6 +91,7 @@ pub struct FakeDesktop {
     pub refusal: RefCell<String>,
     /// The setup saved in the app, and the key that goes with it.
     pub saved: RefCell<Option<Saved>>,
+    pub voice_preferences: RefCell<VoicePreferences>,
     pub saved_key: RefCell<String>,
     /// What Codex says of itself. Nothing while it has not answered: then it never does.
     pub codex: RefCell<Option<CodexState>>,
@@ -124,6 +126,7 @@ impl Default for FakeDesktop {
             model_name: RefCell::new("test-model".to_owned()),
             refusal: RefCell::default(),
             saved: RefCell::default(),
+            voice_preferences: RefCell::default(),
             saved_key: RefCell::default(),
             codex: RefCell::new(Some(CodexState::Missing)),
             ollama: RefCell::new(OllamaState::Missing),
@@ -255,6 +258,16 @@ impl Desktop for FakeDesktop {
     fn settings(&self) -> Option<Saved> {
         self.request("settings");
         self.saved.borrow().clone()
+    }
+
+    fn voice_preferences(&self) -> VoicePreferences {
+        *self.voice_preferences.borrow()
+    }
+
+    fn save_voice_preferences(&self, settings: VoicePreferences) -> Result<(), String> {
+        self.request("saveVoicePreferences");
+        *self.voice_preferences.borrow_mut() = settings;
+        Ok(())
     }
 
     /// Saves as the real side does: an empty key keeps the one saved for that provider, and a
