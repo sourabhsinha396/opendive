@@ -288,7 +288,12 @@ impl<M: Model> Agent<M> {
                 controls: &controls,
                 past: &past,
             };
-            let reply = self.model.next_stream(&ask, &mut |text| on(Event::TextDelta(text)));
+            let stop = self.stop.clone();
+            let reply = self.model.next_stream_until(
+                &ask,
+                &mut |text| on(Event::TextDelta(text)),
+                &mut || stop.asked(),
+            );
             // A model that is stopped while it is asked fails, but the run was only stopped.
             if self.stop.asked() {
                 return Ok(Ending::Stopped);
