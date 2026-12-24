@@ -9,6 +9,7 @@ use opendive_core::{Command, Ending, Mode, Point, Spot, Step};
 
 use crate::desktop::{Desktop, Message, Opening, Progress, Shot, Spent, message_of};
 use crate::model_settings::{Done, ModelSettings};
+use crate::microphone::MicrophoneSetting;
 use crate::shortcut::{KeyPress, ShortcutSetting};
 use crate::spent::spent_text;
 use crate::steps::{step_place, step_title};
@@ -130,6 +131,7 @@ impl Answer {
 
 /// The settings: one row each. One that takes more than a row, as the model does, has a page of its own.
 pub struct SettingsView {
+    pub microphone: MicrophoneSetting,
     pub shortcut: ShortcutSetting,
     /// Why the log could not be opened.
     pub log_problem: String,
@@ -970,6 +972,7 @@ impl Panel {
             return;
         }
         self.settings = (now == Some(Page::Settings)).then(|| SettingsView {
+            microphone: MicrophoneSetting::new(Rc::clone(&self.desktop)),
             shortcut: ShortcutSetting::new(Rc::clone(&self.desktop), self.mac),
             log_problem: String::new(),
         });
