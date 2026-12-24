@@ -45,6 +45,7 @@ fn told(event: Event<'_>) -> String {
         Event::Step(step) => format!("step {}{}", step.line, if step.performed { "" } else { " (shown)" }),
         Event::Problem { line, error } => format!("problem {line}: {error}"),
         Event::Replied => "replied".to_owned(),
+        Event::TextDelta(text) => format!("text {text}"),
         Event::Waiting => "waiting".to_owned(),
         Event::Approval { danger, .. } => format!("approval {}", danger.question),
         Event::Answered { yes } => format!("answered {}", if yes { "yes" } else { "no" }),

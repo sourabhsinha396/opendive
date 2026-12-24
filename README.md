@@ -55,6 +55,7 @@ Press **Add a model** and pick one that can read a picture.
 | Server | Its address and model | That address | That address, or stays on your computer |
 
 - Each turn sends your goal, the steps so far and a picture of your main display.
+- OpenAI's **GPT Realtime 2.1** choices use the Realtime WebSocket API for streamed text and image input. They are billed through your OpenAI API account; they do not use a ChatGPT plan or send continuous video.
 - Your key and a log of each goal stay on your computer. The log leaves out keys and what was typed.
 - Voice on your computer uses Whisper (60 MB, downloaded once you allow it).
 - At start, opendive asks opendive.chat for the newest version. It downloads nothing by itself. A copy from the

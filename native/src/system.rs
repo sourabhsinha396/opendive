@@ -18,7 +18,9 @@ use opendive_core::{
     Agent, Command, Consent, Ending, Error, Event, Executor, FRAME_WIDTH, Mode, Model, ModelError, Phrases, Said, Session, Sound, Step,
     Stop, Written,
 };
-use opendive_model::{ChatModel, CodexModel, Config, OllamaModel, Provider, Settings, SpeechModel, Spent, codex, ollama, update};
+use opendive_model::{
+    ChatModel, CodexModel, Config, OllamaModel, Provider, RealtimeModel, Settings, SpeechModel, Spent, codex, ollama, update,
+};
 use opendive_platform::{Listening, SystemControls, SystemLauncher, SystemScreen};
 use opendive_whisper::{Whisper, download};
 
@@ -489,7 +491,11 @@ impl Desk {
                 })?;
                 name = Some(config.model.clone());
                 let counter = self.counter();
-                Box::new(ChatModel::over_http(config).with_spent(move |spent| counter.count(spent)))
+                if config.is_realtime_vision() {
+                    Box::new(RealtimeModel::over_websocket(config).with_spent(move |spent| counter.count(spent)))
+                } else {
+                    Box::new(ChatModel::over_http(config).with_spent(move |spent| counter.count(spent)))
+                }
             }
         };
         log::write(&format!(
@@ -512,6 +518,7 @@ impl Desk {
             }
             match event {
                 Event::Asking { turn } => self.signals.tell(Progress::Asking { turn, esc }),
+                Event::TextDelta(text) => self.signals.tell(Progress::TextDelta(text.to_owned())),
                 Event::Aim(step) => self.show(step),
                 Event::Step(step) => {
                     self.took(step);
@@ -533,7 +540,10 @@ impl Desk {
                     self.signals.send(Signal::Raise);
                     self.signals.send(Signal::Call);
                 }
-                Event::Replied | Event::Answered { .. } => {}
+                Event::Replied => self.signals.tell(Progress::Replied),
+                Event::Retrying => self.signals.tell(Progress::Retrying),
+                Event::Redirected => self.signals.tell(Progress::Redirected),
+                Event::Answered { .. } => {}
             }
         };
         // Without this the panel would never hear how a run ended that broke.
