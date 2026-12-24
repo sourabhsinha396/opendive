@@ -8,7 +8,7 @@ use std::rc::Rc;
 use opendive_core::{Command, Ending, Mode, Point, Spot, Step};
 
 use crate::desktop::{
-    Desktop, Message, NoiseFilter, Opening, PhrasePause, PhraseSettings, Progress, Shot, SpeechThreshold, Spent, message_of,
+    Desktop, Message, NoiseFilter, Opening, PhrasePause, Progress, Shot, SpeechThreshold, Spent, VoicePreferences, message_of,
 };
 use crate::model_settings::{Done, ModelSettings};
 use crate::shortcut::{KeyPress, ShortcutSetting};
@@ -136,8 +136,8 @@ impl Answer {
 /// The settings: one row each. One that takes more than a row, as the model does, has a page of its own.
 pub struct SettingsView {
     pub shortcut: ShortcutSetting,
-    pub voice_activity: PhraseSettings,
-    pub voice_activity_problem: String,
+    pub voice_preferences: VoicePreferences,
+    pub voice_preferences_problem: String,
     /// Why the log could not be opened.
     pub log_problem: String,
 }
@@ -172,6 +172,8 @@ pub struct Panel {
     spent: Spent,
     error: String,
     voice: Voice,
+    /// Whether recognized speech is staged for review instead of sent right away.
+    review_transcript: bool,
     /// How loud the microphone was lately, oldest first, while it is open.
     levels: VecDeque<f32>,
     offer: Option<Offer>,
@@ -227,6 +229,7 @@ impl Panel {
             spent: Spent::default(),
             error: String::new(),
             voice: Voice::Off,
+            review_transcript: false,
             levels: VecDeque::new(),
             offer: None,
             pages: Vec::new(),
@@ -418,32 +421,38 @@ impl Panel {
     }
 
     pub fn set_speech_threshold(&mut self, value: SpeechThreshold) {
-        let Some(mut settings) = self.settings().map(|view| view.voice_activity) else { return };
-        settings.threshold = value;
-        self.save_voice_activity(settings);
+        let Some(mut settings) = self.settings().map(|view| view.voice_preferences) else { return };
+        settings.activity.threshold = value;
+        self.save_voice_preferences(settings);
     }
 
     pub fn set_noise_filter(&mut self, value: NoiseFilter) {
-        let Some(mut settings) = self.settings().map(|view| view.voice_activity) else { return };
-        settings.noise_filter = value;
-        self.save_voice_activity(settings);
+        let Some(mut settings) = self.settings().map(|view| view.voice_preferences) else { return };
+        settings.activity.noise_filter = value;
+        self.save_voice_preferences(settings);
     }
 
     pub fn set_phrase_pause(&mut self, value: PhrasePause) {
-        let Some(mut settings) = self.settings().map(|view| view.voice_activity) else { return };
-        settings.pause = value;
-        self.save_voice_activity(settings);
+        let Some(mut settings) = self.settings().map(|view| view.voice_preferences) else { return };
+        settings.activity.pause = value;
+        self.save_voice_preferences(settings);
     }
 
-    fn save_voice_activity(&mut self, settings: PhraseSettings) {
-        let result = self.desktop.save_voice_activity(settings);
+    pub fn set_review_transcript(&mut self, value: bool) {
+        let Some(mut settings) = self.settings().map(|view| view.voice_preferences) else { return };
+        settings.review_transcript = value;
+        self.save_voice_preferences(settings);
+    }
+
+    fn save_voice_preferences(&mut self, settings: VoicePreferences) {
+        let result = self.desktop.save_voice_preferences(settings);
         if let Some(view) = self.settings_mut() {
             match result {
                 Ok(()) => {
-                    view.voice_activity = settings;
-                    view.voice_activity_problem.clear();
+                    view.voice_preferences = settings;
+                    view.voice_preferences_problem.clear();
                 }
-                Err(problem) => view.voice_activity_problem = problem,
+                Err(problem) => view.voice_preferences_problem = problem,
             }
         }
     }
@@ -617,6 +626,10 @@ impl Panel {
         // It may have come from a film or from someone else, so a risky step takes a press.
         if self.approval.is_some() && is_yes(words) {
             PRESS_YES.clone_into(&mut self.error);
+            return;
+        }
+        if self.review_transcript {
+            self.write(words);
             return;
         }
         if self.working {
@@ -826,6 +839,7 @@ impl Panel {
             self.desktop.stop_listening();
             return;
         }
+        self.review_transcript = self.desktop.voice_preferences().review_transcript;
         self.voice = Voice::Listening;
         self.levels.clear();
         self.error.clear();
@@ -1022,8 +1036,8 @@ impl Panel {
         }
         self.settings = (now == Some(Page::Settings)).then(|| SettingsView {
             shortcut: ShortcutSetting::new(Rc::clone(&self.desktop), self.mac),
-            voice_activity: self.desktop.voice_activity(),
-            voice_activity_problem: String::new(),
+            voice_preferences: self.desktop.voice_preferences(),
+            voice_preferences_problem: String::new(),
             log_problem: String::new(),
         });
         self.model_settings = (now == Some(Page::Model)).then(|| ModelSettings::new(Rc::clone(&self.desktop)));

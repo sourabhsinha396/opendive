@@ -7,6 +7,8 @@
 
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
+
 pub use opendive_core::{Display, Ending, Mode, NoiseFilter, PhrasePause, PhraseSettings, Point, Size, Spot, SpeechThreshold, Step};
 pub use opendive_model::codex::{Offered, State as CodexState};
 pub use opendive_model::ollama::State as OllamaState;
@@ -29,6 +31,15 @@ pub struct Shot {
     /// The picture, as a JPEG.
     pub preview: Arc<[u8]>,
     pub took_ms: u64,
+}
+
+/// Voice input behavior saved on this computer.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VoicePreferences {
+    pub activity: PhraseSettings,
+    /// When true, recognized words go into the composer for review and editing before submission.
+    pub review_transcript: bool,
 }
 
 /// The setup saved in the app. The key itself never comes back: only how it ends, or nothing for
@@ -140,12 +151,12 @@ pub trait Desktop {
     fn model(&self) -> Result<String, String>;
     /// The setup saved in the app, or nothing when none was.
     fn settings(&self) -> Option<Saved>;
-    /// Voice activity preferences, with defaults when none were saved.
-    fn voice_activity(&self) -> PhraseSettings {
-        PhraseSettings::default()
+    /// Voice input preferences, with defaults when none were saved.
+    fn voice_preferences(&self) -> VoicePreferences {
+        VoicePreferences::default()
     }
-    /// Saves voice activity preferences.
-    fn save_voice_activity(&self, _settings: PhraseSettings) -> Result<(), String> {
+    /// Saves voice input preferences.
+    fn save_voice_preferences(&self, _settings: VoicePreferences) -> Result<(), String> {
         Ok(())
     }
     /// Saves a setup, or says why it was not saved.

@@ -964,7 +964,7 @@ impl PanelView {
             "speech-threshold",
             "Minimum voice level",
             &threshold_options,
-            settings.voice_activity.threshold,
+            settings.voice_preferences.activity.threshold,
             true,
             160.,
             s,
@@ -983,7 +983,7 @@ impl PanelView {
             "noise-filter",
             "Background noise filter",
             &noise_options,
-            settings.voice_activity.noise_filter,
+            settings.voice_preferences.activity.noise_filter,
             true,
             160.,
             s,
@@ -1002,7 +1002,7 @@ impl PanelView {
             "phrase-pause",
             "Pause before send",
             &pause_options,
-            settings.voice_activity.pause,
+            settings.voice_preferences.activity.pause,
             true,
             160.,
             s,
@@ -1012,18 +1012,34 @@ impl PanelView {
                 self.listener(cx, move |panel| panel.set_phrase_pause(value))
             }).collect(),
         );
+        let review_options = [(true, "Review first"), (false, "Send now")];
+        let review = segmented(
+            "voice-transcript-review",
+            "Voice transcript handling",
+            &review_options,
+            settings.voice_preferences.review_transcript,
+            true,
+            160.,
+            s,
+            (0..review_options.len()).map(|index| self.handle(format!("voice-transcript-review-{index}"), cx)).collect(),
+            review_options.iter().map(|(value, _)| {
+                let value = *value;
+                self.listener(cx, move |panel| panel.set_review_transcript(value))
+            }).collect(),
+        );
         card = card
             .child(rule(s))
             .child(controls::row("Voice activity", Some("Changes apply the next time you open Talk.".into()), s))
             .child(controls::row("Voice level", Some("Accept softer speech or filter quiet sounds.".into()), s).child(threshold))
             .child(controls::row("Noise filter", Some("Stronger settings reduce steady background noise.".into()), s).child(noise))
-            .child(controls::row("End pause", Some("Wait for quiet before sending the phrase.".into()), s).child(pause));
-        if !settings.voice_activity_problem.is_empty() {
+            .child(controls::row("End pause", Some("Wait for quiet before sending the phrase.".into()), s).child(pause))
+            .child(controls::row("Voice transcript", Some("Review and edit first, or send immediately.".into()), s).child(review));
+        if !settings.voice_preferences_problem.is_empty() {
             card = card.child(
                 div()
                     .px(px(12.))
                     .pb(px(10.))
-                    .child(controls::note(settings.voice_activity_problem.clone(), c.danger, s)),
+                    .child(controls::note(settings.voice_preferences_problem.clone(), c.danger, s)),
             );
         }
         // The folder is opened where the system shows files: named as the system names it.
