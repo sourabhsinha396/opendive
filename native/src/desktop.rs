@@ -105,6 +105,8 @@ pub enum Progress {
     Writing,
     /// What was said, written down. Empty when no words were in it.
     Heard(String),
+    /// What push-to-talk wrote down, left in the command box for review.
+    PushToTalkHeard(String),
     /// What was said could not be written down, with why.
     Unheard(String),
     /// How loud the open microphone was, from 0 to 1, for each twentieth of a second since it was

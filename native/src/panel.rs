@@ -542,6 +542,7 @@ impl Panel {
                 }
                 self.hear(open, &words);
             }
+            Progress::PushToTalkHeard(words) => self.write(&words),
             Progress::Unheard(message) => {
                 if self.voice != Voice::Off {
                     self.voice = Voice::Listening;

@@ -629,7 +629,7 @@ impl Desk {
                 if !recording.too_short() {
                     signals.tell(Progress::Writing);
                     match write(&recording) {
-                        Ok(words) => signals.tell(Progress::Heard(words)),
+                        Ok(words) => signals.tell(Progress::PushToTalkHeard(words)),
                         Err(message) => signals.tell(Progress::Unheard(message)),
                     }
                 }
