@@ -1,6 +1,7 @@
 //! A goal, worked on turn by turn: look at the screen, ask the model for the next commands,
 //! carry them out, and look again.
 
+use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -295,6 +296,9 @@ impl<M: Model> Agent<M> {
             let cursor_at = session.pointer().ok();
             let mut mouse_moved = false;
             let stop = self.stop.clone();
+            let mut streamed = String::new();
+            let mut first_command = None;
+            let command_ready = Cell::new(false);
             let mut should_stop = || {
                 if stop.asked() {
                     return true;
@@ -304,11 +308,29 @@ impl<M: Model> Agent<M> {
                 {
                     mouse_moved |= (now.x - before.x).abs() > SHIVER || (now.y - before.y).abs() > SHIVER;
                 }
-                mouse_moved
+                mouse_moved || command_ready.get()
             };
             let reply = self.model.next_stream_until(
                 &ask,
-                &mut |text| on(Event::TextDelta(text)),
+                &mut |text| {
+                    on(Event::TextDelta(text));
+                    if first_command.is_none() {
+                        streamed.push_str(text);
+                        // Only a newline makes a command complete. `str::lines()` also yields an
+                        // unterminated tail, which could still change as more tokens arrive.
+                        for line in streamed.split_terminator('\n') {
+                            let line = line.trim();
+                            if line.is_empty() || line.starts_with("```") {
+                                continue;
+                            }
+                            if line.parse::<Command>().is_ok() {
+                                first_command = Some(line.to_owned());
+                                command_ready.set(true);
+                            }
+                            break;
+                        }
+                    }
+                },
                 &mut should_stop,
             );
             drop(should_stop);
@@ -324,7 +346,12 @@ impl<M: Model> Agent<M> {
                 self.give_way(session, &mut left, &mut on)?;
                 continue;
             }
-            let reply = reply?;
+            // The first full command line is enough to start the existing gated action path.
+            // Ignore the rest of the answer and ask again from a fresh picture after it runs.
+            let reply = match first_command {
+                Some(command) => command,
+                None => reply?,
+            };
             on(Event::Replied);
 
             match no_command(&reply) {
