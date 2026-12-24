@@ -9,7 +9,7 @@ use opendive_core::{Command, Ending, Mode, Point, Spot, Step};
 
 use crate::desktop::{Desktop, Message, Opening, Progress, Shot, Spent, message_of};
 use crate::model_settings::{Done, ModelSettings};
-use crate::shortcut::{KeyPress, ShortcutSetting};
+use crate::shortcut::{KeyPress, PushToTalkSetting, ShortcutSetting};
 use crate::spent::spent_text;
 use crate::steps::{step_place, step_title};
 
@@ -131,6 +131,7 @@ impl Answer {
 /// The settings: one row each. One that takes more than a row, as the model does, has a page of its own.
 pub struct SettingsView {
     pub shortcut: ShortcutSetting,
+    pub push_to_talk: PushToTalkSetting,
     /// Why the log could not be opened.
     pub log_problem: String,
 }
@@ -461,6 +462,21 @@ impl Panel {
 
     fn progress(&mut self, progress: Progress) {
         match progress {
+            Progress::PushToTalkDown => {
+                self.voice = Voice::Listening;
+                self.levels.clear();
+                self.error.clear();
+                self.offer = None;
+            }
+            Progress::PushToTalkUp => {
+                if self.voice != Voice::Off {
+                    self.voice = Voice::Writing;
+                }
+            }
+            Progress::PushToTalkStopped => {
+                self.voice = Voice::Off;
+                self.levels.clear();
+            }
             Progress::Asking { turn, esc } => {
                 if turn == 1 {
                     // The goal is with the model now. The box is free for what the person says next.
@@ -971,6 +987,7 @@ impl Panel {
         }
         self.settings = (now == Some(Page::Settings)).then(|| SettingsView {
             shortcut: ShortcutSetting::new(Rc::clone(&self.desktop), self.mac),
+            push_to_talk: PushToTalkSetting::new(Rc::clone(&self.desktop), self.mac),
             log_problem: String::new(),
         });
         self.model_settings = (now == Some(Page::Model)).then(|| ModelSettings::new(Rc::clone(&self.desktop)));
