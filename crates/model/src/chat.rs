@@ -118,7 +118,7 @@ impl<T: Transport> Model for ChatModel<T> {
         }
 
         stream.finish(on_delta)?;
-        if let Some(body) = stream.last_body.as_ref()
+        if let Some(body) = stream.usage.as_ref()
             && let Some(spent) = Spent::on(body, self.config.provider)
         {
             (self.on_spent)(spent);
@@ -147,7 +147,7 @@ struct SseReply {
     pending: Vec<u8>,
     data: Vec<String>,
     reply: String,
-    last_body: Option<Value>,
+    usage: Option<Value>,
     saw_sse: bool,
     event_name: String,
     done: bool,
@@ -189,6 +189,10 @@ impl SseReply {
 
     fn event(&mut self, on_delta: &mut dyn FnMut(&str)) -> Result<(), ModelError> {
         if self.data.is_empty() {
+            if self.event_name == "error" {
+                self.event_name.clear();
+                return Err(ModelError::Refused { status: 200, message: "the server sent an empty error event".to_owned() });
+            }
             self.event_name.clear();
             return Ok(());
         }
@@ -221,7 +225,9 @@ impl SseReply {
                 on_delta(&text);
             }
         }
-        self.last_body = Some(body);
+        if body.get("usage").is_some() {
+            self.usage = Some(body);
+        }
         Ok(())
     }
 
