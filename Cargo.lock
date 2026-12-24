@@ -6464,6 +6464,7 @@ dependencies = [
  "opendive-platform",
  "opendive-whisper",
  "opendive-window",
+ "serde_json",
  "sys-locale",
  "time",
  "tray-icon",

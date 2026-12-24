@@ -7,7 +7,9 @@ use std::rc::Rc;
 
 use opendive_core::{Command, Ending, Mode, Point, Spot, Step};
 
-use crate::desktop::{Desktop, Message, Opening, Progress, Shot, Spent, message_of};
+use crate::desktop::{
+    Desktop, Message, NoiseFilter, Opening, PhrasePause, PhraseSettings, Progress, Shot, SpeechThreshold, Spent, message_of,
+};
 use crate::model_settings::{Done, ModelSettings};
 use crate::shortcut::{KeyPress, ShortcutSetting};
 use crate::spent::spent_text;
@@ -134,6 +136,8 @@ impl Answer {
 /// The settings: one row each. One that takes more than a row, as the model does, has a page of its own.
 pub struct SettingsView {
     pub shortcut: ShortcutSetting,
+    pub voice_activity: PhraseSettings,
+    pub voice_activity_problem: String,
     /// Why the log could not be opened.
     pub log_problem: String,
 }
@@ -411,6 +415,37 @@ impl Panel {
     pub fn settings_mut(&mut self) -> Option<&mut SettingsView> {
         let shown = self.page() == Some(Page::Settings);
         self.settings.as_mut().filter(|_| shown)
+    }
+
+    pub fn set_speech_threshold(&mut self, value: SpeechThreshold) {
+        let Some(mut settings) = self.settings().map(|view| view.voice_activity) else { return };
+        settings.threshold = value;
+        self.save_voice_activity(settings);
+    }
+
+    pub fn set_noise_filter(&mut self, value: NoiseFilter) {
+        let Some(mut settings) = self.settings().map(|view| view.voice_activity) else { return };
+        settings.noise_filter = value;
+        self.save_voice_activity(settings);
+    }
+
+    pub fn set_phrase_pause(&mut self, value: PhrasePause) {
+        let Some(mut settings) = self.settings().map(|view| view.voice_activity) else { return };
+        settings.pause = value;
+        self.save_voice_activity(settings);
+    }
+
+    fn save_voice_activity(&mut self, settings: PhraseSettings) {
+        let result = self.desktop.save_voice_activity(settings);
+        if let Some(view) = self.settings_mut() {
+            match result {
+                Ok(()) => {
+                    view.voice_activity = settings;
+                    view.voice_activity_problem.clear();
+                }
+                Err(problem) => view.voice_activity_problem = problem,
+            }
+        }
     }
 
     pub fn model_settings(&self) -> Option<&ModelSettings> {
@@ -987,6 +1022,8 @@ impl Panel {
         }
         self.settings = (now == Some(Page::Settings)).then(|| SettingsView {
             shortcut: ShortcutSetting::new(Rc::clone(&self.desktop), self.mac),
+            voice_activity: self.desktop.voice_activity(),
+            voice_activity_problem: String::new(),
             log_problem: String::new(),
         });
         self.model_settings = (now == Some(Page::Model)).then(|| ModelSettings::new(Rc::clone(&self.desktop)));

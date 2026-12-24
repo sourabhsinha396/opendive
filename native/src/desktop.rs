@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-pub use opendive_core::{Display, Ending, Mode, Point, Size, Spot, Step};
+pub use opendive_core::{Display, Ending, Mode, NoiseFilter, PhrasePause, PhraseSettings, Point, Size, Spot, SpeechThreshold, Step};
 pub use opendive_model::codex::{Offered, State as CodexState};
 pub use opendive_model::ollama::State as OllamaState;
 pub use opendive_model::{Provider, Spent};
@@ -140,6 +140,14 @@ pub trait Desktop {
     fn model(&self) -> Result<String, String>;
     /// The setup saved in the app, or nothing when none was.
     fn settings(&self) -> Option<Saved>;
+    /// Voice activity preferences, with defaults when none were saved.
+    fn voice_activity(&self) -> PhraseSettings {
+        PhraseSettings::default()
+    }
+    /// Saves voice activity preferences.
+    fn save_voice_activity(&self, _settings: PhraseSettings) -> Result<(), String> {
+        Ok(())
+    }
     /// Saves a setup, or says why it was not saved.
     fn save_settings(&self, change: Change) -> Result<(), String>;
     /// Deletes the saved setup, key and all.

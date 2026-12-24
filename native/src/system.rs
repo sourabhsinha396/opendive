@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use opendive_core::log as words;
 use opendive_core::{
-    Agent, Command, Consent, Ending, Error, Event, Executor, FRAME_WIDTH, Mode, Model, ModelError, Phrases, Said, Session, Sound, Step,
-    Stop, Written,
+    Agent, Command, Consent, Ending, Error, Event, Executor, FRAME_WIDTH, Mode, Model, ModelError, PhraseSettings, Phrases, Said,
+    Session, Sound, Step, Stop, Written,
 };
 use opendive_model::{ChatModel, CodexModel, Config, OllamaModel, Provider, Settings, SpeechModel, Spent, codex, ollama, update};
 use opendive_platform::{Listening, SystemControls, SystemLauncher, SystemScreen};
@@ -148,6 +148,25 @@ impl Folders {
 
     fn voice(&self) -> PathBuf {
         self.local.join(download::NAME)
+    }
+
+    fn voice_activity(&self) -> PathBuf {
+        self.config.join("voice-activity.json")
+    }
+
+    fn read_voice_activity(&self) -> PhraseSettings {
+        std::fs::read(self.voice_activity())
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    fn save_voice_activity(&self, settings: PhraseSettings) -> Result<(), String> {
+        let file = self.voice_activity();
+        std::fs::create_dir_all(&self.config)
+            .and_then(|()| serde_json::to_vec_pretty(&settings).map_err(std::io::Error::other))
+            .and_then(|bytes| std::fs::write(&file, bytes))
+            .map_err(|error| format!("Voice activity settings could not be saved: {error}"))
     }
 }
 
@@ -283,6 +302,14 @@ impl Desktop for SystemDesktop {
             key_end: settings.key_end().to_owned(),
             address: settings.address.clone().unwrap_or_default(),
         })
+    }
+
+    fn voice_activity(&self) -> PhraseSettings {
+        self.desk.folders.read_voice_activity()
+    }
+
+    fn save_voice_activity(&self, settings: PhraseSettings) -> Result<(), String> {
+        self.desk.folders.save_voice_activity(settings)
     }
 
     fn save_settings(&self, change: Change) -> Result<(), String> {
@@ -562,9 +589,10 @@ impl Desk {
             old.store(false, Ordering::Relaxed);
         }
         let signals = self.signals.clone();
+        let voice_activity = self.folders.read_voice_activity();
         // The microphone is read by a thread of its own, and closed when that thread ends.
         thread::spawn(move || {
-            let mut phrases = Phrases::default();
+            let mut phrases = Phrases::with_settings(voice_activity);
             let started = Instant::now();
             let mut sounded = false;
             while open.load(Ordering::Relaxed) {
