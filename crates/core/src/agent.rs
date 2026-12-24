@@ -99,6 +99,11 @@ impl Said {
         self.unread().as_mut().map(std::mem::take).unwrap_or_default()
     }
 
+    /// Whether a person has added a direction the run has not read yet.
+    fn has_words(&self) -> bool {
+        self.unread().as_ref().is_some_and(|words| !words.is_empty())
+    }
+
     /// The run means to end. If something was said that it has not read, that comes back and the
     /// run goes on listening. Otherwise the listening ends here, so nothing can be said to a run
     /// that will never read it.
@@ -149,6 +154,8 @@ pub enum Event<'a> {
     Replied,
     /// The person moved the mouse, so the screen will be captured and asked about again.
     Retrying,
+    /// The person added a direction, so the reply will be discarded and asked again.
+    Redirected,
     /// A part of the model's answer as it arrives. A complete command may be handled before the
     /// rest of the answer, through the same approval and screen checks as a finished reply.
     TextDelta(&'a str),
@@ -300,6 +307,7 @@ impl<M: Model> Agent<M> {
             let mut streamed = String::new();
             let mut first_command = None;
             let command_ready = Cell::new(false);
+            let mut redirected = false;
             let mut should_stop = || {
                 if stop.asked() {
                     return true;
@@ -309,7 +317,8 @@ impl<M: Model> Agent<M> {
                 {
                     mouse_moved |= (now.x - before.x).abs() > SHIVER || (now.y - before.y).abs() > SHIVER;
                 }
-                mouse_moved || command_ready.get()
+                redirected |= self.said.has_words();
+                mouse_moved || command_ready.get() || redirected
             };
             let reply = self.model.next_stream_until(
                 &ask,
@@ -335,6 +344,9 @@ impl<M: Model> Agent<M> {
                 &mut should_stop,
             );
             drop(should_stop);
+            // A direction can arrive between the transport's last poll and its return, or while
+            // it is reporting a transport error. Let it supersede that response too.
+            redirected |= self.said.has_words();
             // A model that is stopped while it is asked fails, but the run was only stopped.
             if self.stop.asked() {
                 return Ok(Ending::Stopped);
@@ -346,6 +358,18 @@ impl<M: Model> Agent<M> {
                 }
                 self.give_way(session, &mut left, &mut on)?;
                 continue;
+            }
+            if redirected {
+                let said = self.said.take();
+                if !said.is_empty() {
+                    on(Event::Redirected);
+                    past.push(Turn {
+                        reply: streamed,
+                        results: vec!["(the reply was stopped when the person added a direction)".to_owned()],
+                        said,
+                    });
+                    continue;
+                }
             }
             // The first full command line is enough to start the existing gated action path.
             // Ignore the rest of the answer and ask again from a fresh picture after it runs.
@@ -400,6 +424,13 @@ impl<M: Model> Agent<M> {
                         results.push(left_out(line, &error, &mut on));
                         break;
                     }
+                }
+                // Approval and mouse hand-back can take time. Recheck at the action boundary so
+                // a direction received during either wait still wins over this stale command.
+                said = self.said.take();
+                if !said.is_empty() {
+                    results.push(format!("{line} (not carried out: the person added a direction first)"));
+                    break;
                 }
                 match carry_out(session, line, &mut left, &mut on) {
                     Ok(step) => {

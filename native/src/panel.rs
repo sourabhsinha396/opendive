@@ -485,6 +485,15 @@ impl Panel {
                     about: None,
                 });
             }
+            Progress::Redirected => {
+                self.asking = false;
+                self.waiting = false;
+                self.entries.retain(|entry| !matches!(entry, Entry::Draft(_)));
+                self.entries.push(Entry::Note {
+                    text: "Direction updated; rethinking the next step.".to_owned(),
+                    about: None,
+                });
+            }
             Progress::Asking { turn, esc } => {
                 if turn == 1 {
                     // The goal is with the model now. The box is free for what the person says next.

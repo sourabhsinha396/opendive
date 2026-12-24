@@ -536,6 +536,7 @@ impl Desk {
                 }
                 Event::Replied => self.signals.tell(Progress::Replied),
                 Event::Retrying => self.signals.tell(Progress::Retrying),
+                Event::Redirected => self.signals.tell(Progress::Redirected),
                 Event::Answered { .. } => {}
             }
         };

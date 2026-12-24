@@ -80,6 +80,8 @@ pub enum Progress {
     Replied,
     /// The person moved the mouse, so the provisional answer was discarded and the screen will be asked about again.
     Retrying,
+    /// The person added a direction, so the provisional answer was discarded and the task will be re-asked.
+    Redirected,
     /// A command, carried out or in dry-run only shown.
     Step(Step),
     /// A line the model wrote that could not be carried out.
