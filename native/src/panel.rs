@@ -141,6 +141,16 @@ pub struct SettingsView {
     pub log_problem: String,
 }
 
+impl SettingsView {
+    /// Whether the display picker is useful: there is a choice, or the selected display vanished.
+    pub fn shows_display_picker(&self) -> bool {
+        self.displays.len() > 1
+            || self
+                .selected_display
+                .is_some_and(|selected| !self.displays.iter().any(|display| display.id == selected))
+    }
+}
+
 /// How many of the microphone's levels are kept to be drawn: the last few seconds.
 pub const LEVELS: usize = 60;
 

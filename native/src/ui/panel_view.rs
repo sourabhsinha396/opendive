@@ -977,7 +977,7 @@ impl PanelView {
                     .child(controls::note(settings.log_problem.clone(), c.danger, s)),
             );
         }
-        if settings.displays.len() > 1 {
+        if settings.shows_display_picker() {
             let choices: Vec<(u32, String)> = settings
                 .displays
                 .iter()

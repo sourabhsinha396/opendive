@@ -573,6 +573,20 @@ fn settings_expose_connected_displays_and_switch_with_a_fresh_picture() {
 }
 
 #[test]
+fn settings_keep_the_display_picker_when_the_selected_display_disconnected() {
+    let desktop = FakeDesktop::default();
+    desktop.selected_display.set(Some(2));
+    // Only display 1 remains connected, but display 2 is still selected in the Session.
+    let mut window = start(desktop);
+    window.panel.press_settings();
+
+    let settings = window.panel.settings().unwrap();
+    assert_eq!(settings.displays.len(), 1);
+    assert_eq!(settings.selected_display, Some(2));
+    assert!(settings.shows_display_picker());
+}
+
+#[test]
 fn goes_back_from_the_model_to_where_it_was_opened_from() {
     let mut window = open();
     window.panel.press_settings();

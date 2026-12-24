@@ -84,6 +84,10 @@ pub struct FakeDesktop {
     pub requests: RefCell<Vec<String>>,
     pub current: Cell<Mode>,
     pub shot: RefCell<Shot>,
+    /// Displays connected to the test computer.
+    pub displays: RefCell<Vec<Display>>,
+    /// The explicitly selected display, or none when using the system default.
+    pub selected_display: Cell<Option<u32>>,
     /// The model goals are sent to. Empty when none is set up.
     pub model_name: RefCell<String>,
     /// When set, look, send, getting the update and opening the log are refused with this sentence.
@@ -117,10 +121,13 @@ pub struct FakeDesktop {
 
 impl Default for FakeDesktop {
     fn default() -> Self {
+        let display = shot().display;
         Self {
             requests: RefCell::default(),
             current: Cell::new(Mode::DryRun),
             shot: RefCell::new(shot()),
+            displays: RefCell::new(vec![display]),
+            selected_display: Cell::new(Some(display.id)),
             model_name: RefCell::new("test-model".to_owned()),
             refusal: RefCell::default(),
             saved: RefCell::default(),
@@ -371,19 +378,19 @@ impl Desktop for FakeDesktop {
 
     fn displays(&self) -> Result<Vec<Display>, String> {
         self.request("displays");
-        Ok(vec![self.shot.borrow().display])
+        Ok(self.displays.borrow().clone())
     }
 
     fn selected_display(&self) -> Option<u32> {
-        Some(self.shot.borrow().display.id)
+        self.selected_display.get()
     }
 
     fn select_display(&self, id: u32) -> Result<(), String> {
         self.request(format!("selectDisplay {id}"));
-        let display = self.shot.borrow().display;
-        if display.id != id {
+        if !self.displays.borrow().iter().any(|display| display.id == id) {
             return Err("No display was found.".to_owned());
         }
+        self.selected_display.set(Some(id));
         Ok(())
     }
 
