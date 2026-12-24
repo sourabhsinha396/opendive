@@ -512,6 +512,7 @@ impl Desk {
             }
             match event {
                 Event::Asking { turn } => self.signals.tell(Progress::Asking { turn, esc }),
+                Event::TextDelta(text) => self.signals.tell(Progress::TextDelta(text.to_owned())),
                 Event::Aim(step) => self.show(step),
                 Event::Step(step) => {
                     self.took(step);
@@ -533,7 +534,8 @@ impl Desk {
                     self.signals.send(Signal::Raise);
                     self.signals.send(Signal::Call);
                 }
-                Event::Replied | Event::Answered { .. } => {}
+                Event::Replied => self.signals.tell(Progress::Replied),
+                Event::Answered { .. } => {}
             }
         };
         // Without this the panel would never hear how a run ended that broke.

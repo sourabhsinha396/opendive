@@ -74,6 +74,10 @@ pub enum Progress {
     /// The screen is being looked at and the model asked. Turns count from 1. `esc`: the Esc key
     /// will stop the run, as another program may hold it.
     Asking { turn: usize, esc: bool },
+    /// Provisional text from the model, shown while its answer is still being generated.
+    TextDelta(String),
+    /// The model has finished its answer; provisional text can be removed before steps are shown.
+    Replied,
     /// A command, carried out or in dry-run only shown.
     Step(Step),
     /// A line the model wrote that could not be carried out.

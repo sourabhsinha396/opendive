@@ -57,6 +57,8 @@ pub enum Entry {
     },
     /// The person's own words, at the start or while the goal was worked on.
     Said(String),
+    /// Provisional model output, removed once the complete answer has been received.
+    Draft(String),
     Spent(String),
 }
 
@@ -76,6 +78,7 @@ impl Entry {
                 parts.join(" ")
             }
             Self::Asked(text) | Self::Said(text) | Self::Spent(text) => text.clone(),
+            Self::Draft(text) => format!("Model: {text}"),
             Self::Note { text, about: None } => text.clone(),
             Self::Note { text, about: Some(about) } => format!("{text} {about}"),
         }
@@ -461,6 +464,18 @@ impl Panel {
 
     fn progress(&mut self, progress: Progress) {
         match progress {
+            Progress::TextDelta(text) => {
+                self.asking = true;
+                if let Some(Entry::Draft(draft)) = self.entries.last_mut() {
+                    draft.push_str(&text);
+                } else {
+                    self.entries.push(Entry::Draft(text));
+                }
+            }
+            Progress::Replied => {
+                self.asking = false;
+                self.entries.retain(|entry| !matches!(entry, Entry::Draft(_)));
+            }
             Progress::Asking { turn, esc } => {
                 if turn == 1 {
                     // The goal is with the model now. The box is free for what the person says next.
@@ -607,6 +622,7 @@ impl Panel {
     }
 
     fn ended(&mut self, sent: Result<Option<Ending>, String>) {
+        self.entries.retain(|entry| !matches!(entry, Entry::Draft(_)));
         let Some(line) = self.sent.take() else { return };
         match sent {
             Ok(ending) => {

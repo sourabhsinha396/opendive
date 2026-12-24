@@ -1,6 +1,6 @@
 //! The network: one request out, one answer back. Tests use [`crate::fakes::FakeTransport`].
 
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read};
 use std::time::Duration;
 
 use opendive_core::ModelError;
@@ -84,6 +84,23 @@ pub trait Transport {
     /// in words for a person.
     fn post(&self, url: &str, key: Option<&str>, content_type: &str, body: &[u8]) -> Result<Answer, String>;
 
+    /// Sends a request whose response body can be consumed in pieces. The default keeps custom
+    /// transports source compatible and delivers their complete response as one piece.
+    fn post_stream(
+        &self,
+        url: &str,
+        key: Option<&str>,
+        content_type: &str,
+        body: &[u8],
+        on_chunk: &mut dyn FnMut(&[u8]) -> bool,
+    ) -> Result<Answer, String> {
+        let answer = self.post(url, key, content_type, body)?;
+        if (200..300).contains(&answer.status) {
+            let _ = on_chunk(answer.body.as_bytes());
+        }
+        Ok(answer)
+    }
+
     /// Asks for what is at `url`, which should be there at once.
     fn get(&self, url: &str) -> Result<Answer, String>;
 }
@@ -133,6 +150,41 @@ impl Transport for HttpTransport {
         read(request.send(body), url)
     }
 
+    fn post_stream(
+        &self,
+        url: &str,
+        key: Option<&str>,
+        content_type: &str,
+        body: &[u8],
+        on_chunk: &mut dyn FnMut(&[u8]) -> bool,
+    ) -> Result<Answer, String> {
+        let mut request = self.agent(url).post(url).header("Content-Type", content_type).header("Accept", "text/event-stream");
+        if let Some(key) = key {
+            request = request.header("Authorization", format!("Bearer {key}"));
+        }
+        let response = request.send(body).map_err(|error| reason(&error, url))?;
+        let status = response.status().as_u16();
+        if !(200..300).contains(&status) {
+            let mut response = response;
+            let body = response.body_mut().read_to_string().map_err(|error| error.to_string())?;
+            return Ok(Answer { status, body });
+        }
+        let mut reader = response.into_body().into_reader();
+        let mut chunk = [0; 8192];
+        let mut captured = Vec::new();
+        loop {
+            let read = reader.read(&mut chunk).map_err(|error| reason_io(&error, url))?;
+            if read == 0 {
+                break;
+            }
+            captured.extend_from_slice(&chunk[..read]);
+            if !on_chunk(&chunk[..read]) {
+                break;
+            }
+        }
+        Ok(Answer { status, body: String::from_utf8_lossy(&captured).into_owned() })
+    }
+
     fn get(&self, url: &str) -> Result<Answer, String> {
         let request = self.agent(url).get(url).config().timeout_global(Some(QUICK_TIMEOUT)).build();
         read(request.call(), url)
@@ -144,4 +196,13 @@ fn read(response: Result<Response<Body>, Error>, url: &str) -> Result<Answer, St
     let status = response.status().as_u16();
     let body = response.body_mut().read_to_string().map_err(|error| reason(&error, url))?;
     Ok(Answer { status, body })
+}
+
+fn reason_io(error: &std::io::Error, url: &str) -> String {
+    let server = Url::parse(url).map_or_else(|_| url.to_owned(), |url| url.origin().ascii_serialization());
+    if error.kind() == ErrorKind::TimedOut {
+        format!("{server} took too long to answer.")
+    } else {
+        error.to_string()
+    }
 }
