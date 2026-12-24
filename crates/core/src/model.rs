@@ -85,6 +85,11 @@ pub trait Model {
         if should_stop() { Err(ModelError::Stopped) } else { Ok(reply) }
     }
 
+    /// Some protocols only commit provisional text once a response completes successfully.
+    fn needs_completed_reply(&self) -> bool {
+        false
+    }
+
     /// What the X and Y of its commands count.
     fn scale(&self) -> Scale {
         Scale::Pixels
@@ -99,6 +104,10 @@ impl<M: Model + ?Sized> Model for Box<M> {
 
     fn scale(&self) -> Scale {
         (**self).scale()
+    }
+
+    fn needs_completed_reply(&self) -> bool {
+        (**self).needs_completed_reply()
     }
 
     fn next_stream(&mut self, ask: &Ask<'_>, on_delta: &mut dyn FnMut(&str)) -> Result<String, ModelError> {

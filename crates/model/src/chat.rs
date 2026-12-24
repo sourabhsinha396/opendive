@@ -104,11 +104,11 @@ impl<T: Transport> Model for ChatModel<T> {
             })
             .map_err(ModelError::Unreachable)?;
 
-        if should_stop() {
-            return Err(ModelError::Stopped);
-        }
         if let Some(error) = parse_error {
             return Err(error);
+        }
+        if should_stop() {
+            return Err(ModelError::Stopped);
         }
         if !(200..300).contains(&answer.status) {
             return match answer.json() {

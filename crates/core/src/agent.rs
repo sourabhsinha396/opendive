@@ -310,6 +310,7 @@ impl<M: Model> Agent<M> {
             let mut screen_changed = false;
             let stop = self.stop.clone();
             let mut streamed = String::new();
+            let wait_for_completion = self.model.needs_completed_reply();
             let mut first_command = None;
             let command_ready = Cell::new(false);
             let mut redirected = false;
@@ -322,7 +323,7 @@ impl<M: Model> Agent<M> {
                 if let Some(before) = cursor_at
                     && let Ok(now) = session.pointer()
                 {
-                    mouse_moved |= (now.x - before.x).abs() > SHIVER || (now.y - before.y).abs() > SHIVER;
+                    mouse_moved |= now.x.abs_diff(before.x) > SHIVER as u32 || now.y.abs_diff(before.y) > SHIVER as u32;
                 }
                 if !screen_changed && checked_screen.elapsed() >= SCREEN_CHECK {
                     checked_screen = Instant::now();
@@ -339,24 +340,22 @@ impl<M: Model> Agent<M> {
                     on(Event::TextDelta(text));
                     if first_command.is_none() {
                         streamed.push_str(text);
-                        // Only a newline makes a command complete. `str::lines()` also yields an
-                        // unterminated tail, which could still change as more tokens arrive.
-                        for line in streamed.split_terminator('\n') {
-                            let line = line.trim();
-                            if line.is_empty() || line.starts_with("```") {
-                                continue;
-                            }
-                            if line.parse::<Command>().is_ok() {
-                                first_command = Some(line.to_owned());
-                                command_ready.set(true);
-                            }
-                            break;
+                        // split_terminator also returns an unterminated tail. A syntactically
+                        // valid prefix like "click 1 2" may still become "click 1 234".
+                        if wait_for_completion || !text.contains('\n') {
+                            return;
+                        }
+                        if let Some((complete, _)) = streamed.rsplit_once('\n')
+                            && let Some(line) = command_lines(complete).next()
+                            && line.parse::<Command>().is_ok()
+                        {
+                            first_command = Some(line.to_owned());
+                            command_ready.set(true);
                         }
                     }
                 },
                 &mut should_stop,
             );
-            drop(should_stop);
             // A direction can arrive between the transport's last poll and its return, or while
             // it is reporting a transport error. Let it supersede that response too.
             redirected |= self.said.has_words();
@@ -372,7 +371,6 @@ impl<M: Model> Agent<M> {
                     }
                     self.give_way(session, &mut left, &mut on)?;
                 }
-                continue;
             }
             if redirected {
                 let said = self.said.take();
@@ -386,11 +384,14 @@ impl<M: Model> Agent<M> {
                     continue;
                 }
             }
+            if mouse_moved || screen_changed {
+                continue;
+            }
             // The first full command line is enough to start the existing gated action path.
             // Ignore the rest of the answer and ask again from a fresh picture after it runs.
-            let reply = match first_command {
-                Some(command) => command,
-                None => reply?,
+            let reply = match (first_command, reply) {
+                (Some(command), Ok(_) | Err(ModelError::Stopped)) => command,
+                (_, result) => result?,
             };
             on(Event::Replied);
 
@@ -407,7 +408,8 @@ impl<M: Model> Agent<M> {
 
             let mut results = Vec::new();
             let mut said = Vec::new();
-            for line in command_lines(&reply).take(MAX_LINES) {
+            let limit = if wait_for_completion { 1 } else { MAX_LINES };
+            for line in command_lines(&reply).take(limit) {
                 if self.stop.asked() {
                     return Ok(Ending::Stopped);
                 }
@@ -425,8 +427,9 @@ impl<M: Model> Agent<M> {
                 if !results.is_empty() && is_for_the_person(line) {
                     break;
                 }
-                match self.allowed(session, line, &mut left, &mut on) {
-                    Ok(Answer::Yes) => {}
+                let approved_at = match self.allowed(session, line, &mut left, &mut on) {
+                    Ok(Answer::Yes) => None,
+                    Ok(Answer::Confirmed(at)) => Some(at),
                     // It was stopped instead, which is seen below.
                     Ok(Answer::Stopped) => break,
                     Ok(Answer::No(words)) => {
@@ -439,6 +442,29 @@ impl<M: Model> Agent<M> {
                         results.push(left_out(line, &error, &mut on));
                         break;
                     }
+                };
+                // A fast reply can beat the next sample. The person may also have used
+                // the mouse to approve, so compare against its position after hand-back.
+                if session.mode() == Mode::Drive && (results.is_empty() || approved_at.is_some()) {
+                    let current = session.peek(FRAME_WIDTH)?;
+                    let baseline = approved_at.or(cursor_at);
+                    let moved = if let Some(at) = baseline {
+                        let now = session.pointer()?;
+                        now.x.abs_diff(at.x) > SHIVER as u32 || now.y.abs_diff(at.y) > SHIVER as u32
+                    } else {
+                        false
+                    };
+                    if moved || frame_changed(&picture, &current) {
+                        on(Event::Retrying);
+                        if moved {
+                            left = baseline;
+                        }
+                        results.push(format!("{line} (skipped because the desktop changed)"));
+                        break;
+                    }
+                }
+                if self.stop.asked() {
+                    return Ok(Ending::Stopped);
                 }
                 // Approval and mouse hand-back can take time. Recheck at the action boundary so
                 // a direction received during either wait still wins over this stale command.
@@ -509,8 +535,10 @@ impl<M: Model> Agent<M> {
 
 /// What the person said to a risky step.
 enum Answer {
-    /// Yes, or the step is plain and they were not asked.
+    /// The step is plain and they were not asked.
     Yes,
+    /// They approved, and gave the pointer back at this position.
+    Confirmed(Point),
     /// Anything else, in their words.
     No(Vec<String>),
     Stopped,
@@ -559,7 +587,11 @@ impl<M> Agent<M> {
             at = now;
             // The yes was to this, and to nothing that came in its place.
             if back && rests && session.weigh(line)?.as_ref() == Some(&danger) {
-                return Ok(if self.stop.asked() { Answer::Stopped } else { Answer::Yes });
+                return Ok(if self.stop.asked() {
+                    Answer::Stopped
+                } else {
+                    Answer::Confirmed(at)
+                });
             }
         }
         Err(Error::Changed)
@@ -631,9 +663,7 @@ fn frame_changed(before: &Frame, after: &Frame) -> bool {
         for x in 0..ACROSS {
             let px = (x * size.width / ACROSS).min(size.width - 1) as usize;
             let at = (py * size.width as usize + px) * 4;
-            let different = (0..3).any(|channel| {
-                (i16::from(before[at + channel]) - i16::from(after[at + channel])).abs() >= PIXEL_DELTA
-            });
+            let different = (0..3).any(|channel| (i16::from(before[at + channel]) - i16::from(after[at + channel])).abs() >= PIXEL_DELTA);
             if different {
                 changed += 1;
             }

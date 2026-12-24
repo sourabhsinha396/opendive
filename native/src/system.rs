@@ -18,7 +18,9 @@ use opendive_core::{
     Agent, Command, Consent, Ending, Error, Event, Executor, FRAME_WIDTH, Mode, Model, ModelError, Phrases, Said, Session, Sound, Step,
     Stop, Written,
 };
-use opendive_model::{ChatModel, CodexModel, Config, OllamaModel, Provider, Settings, SpeechModel, Spent, codex, ollama, update};
+use opendive_model::{
+    ChatModel, CodexModel, Config, OllamaModel, Provider, RealtimeModel, Settings, SpeechModel, Spent, codex, ollama, update,
+};
 use opendive_platform::{Listening, SystemControls, SystemLauncher, SystemScreen};
 use opendive_whisper::{Whisper, download};
 
@@ -489,7 +491,11 @@ impl Desk {
                 })?;
                 name = Some(config.model.clone());
                 let counter = self.counter();
-                Box::new(ChatModel::over_http(config).with_spent(move |spent| counter.count(spent)))
+                if config.is_realtime_vision() {
+                    Box::new(RealtimeModel::over_websocket(config).with_spent(move |spent| counter.count(spent)))
+                } else {
+                    Box::new(ChatModel::over_http(config).with_spent(move |spent| counter.count(spent)))
+                }
             }
         };
         log::write(&format!(
