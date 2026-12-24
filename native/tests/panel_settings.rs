@@ -556,6 +556,23 @@ fn opens_them_from_the_gear_which_shuts_them_again() {
 }
 
 #[test]
+fn settings_expose_connected_displays_and_switch_with_a_fresh_picture() {
+    let mut window = open();
+    window.panel.press_settings();
+
+    let settings = window.panel.settings().unwrap();
+    assert_eq!(settings.displays.len(), 1);
+    assert_eq!(settings.selected_display, Some(1));
+
+    window.panel.select_display(1);
+    assert!(window.panel.shot_info().is_none());
+    assert!(window.sent("selectDisplay ").iter().any(|request| request == "selectDisplay 1"));
+    assert!(window.sent("look").iter().any(|request| request == "look"));
+    window.settle();
+    assert_eq!(window.panel.shot_info().as_deref(), Some("1280 × 720 · 38 ms"));
+}
+
+#[test]
 fn goes_back_from_the_model_to_where_it_was_opened_from() {
     let mut window = open();
     window.panel.press_settings();

@@ -369,6 +369,24 @@ impl Desktop for FakeDesktop {
         self.refused().map_or(Ok(()), Err)
     }
 
+    fn displays(&self) -> Result<Vec<Display>, String> {
+        self.request("displays");
+        Ok(vec![self.shot.borrow().display])
+    }
+
+    fn selected_display(&self) -> Option<u32> {
+        Some(self.shot.borrow().display.id)
+    }
+
+    fn select_display(&self, id: u32) -> Result<(), String> {
+        self.request(format!("selectDisplay {id}"));
+        let display = self.shot.borrow().display;
+        if display.id != id {
+            return Err("No display was found.".to_owned());
+        }
+        Ok(())
+    }
+
     fn look(&self) {
         self.request("look");
         let answer = self.refused().map_or_else(|| Ok(self.shot.borrow().clone()), Err);
