@@ -20,7 +20,6 @@ use opendive_window::menu::{self, Place};
 
 use crate::desktop::{Message, Microphone, Mode, Shot, Spot};
 use crate::model_settings::{CUSTOM, PROVIDERS, Said};
-use crate::microphone::MicrophoneSetting;
 use crate::panel::{Answer, Entry, LEVELS, Offer, Page, Panel, Voice, is_spoken};
 use crate::preview::{Area as PictureArea, frame_point};
 use crate::steps::{step_place, step_title};

@@ -44,7 +44,7 @@ impl Listening {
             Some(selected) => {
                 let id = DeviceId::from_str(&selected.id).map_err(failed)?;
                 host.device_by_id(&id)
-                    .filter(|device| device.name().is_ok_and(|name| name == selected.name))
+                    .filter(|device| device.description().is_ok_and(|description| description.name() == selected.name))
                     .ok_or_else(|| {
                         DesktopError::Microphone(format!(
                             "the selected input device {:?} is unavailable",
@@ -100,7 +100,7 @@ pub fn input_devices() -> Result<Vec<InputDevice>, DesktopError> {
             devices
                 .filter_map(|device| {
                     let id = device.id().ok()?.to_string();
-                    let name = device.name().ok()?;
+                    let name = device.description().ok()?.name().to_owned();
                     Some(InputDevice { id, name })
                 })
                 .collect()

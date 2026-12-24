@@ -5,6 +5,7 @@
 //! What takes a while is done on a thread of its own, and what it has to say comes back as a
 //! [`Signal`], which the windows take in turn. Nothing here draws or waits for a window.
 
+use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
