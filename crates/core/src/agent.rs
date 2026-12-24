@@ -149,7 +149,8 @@ pub enum Event<'a> {
     Replied,
     /// The person moved the mouse, so the screen will be captured and asked about again.
     Retrying,
-    /// A provisional part of the model's answer. It is not executed until the full answer arrives.
+    /// A part of the model's answer as it arrives. A complete command may be handled before the
+    /// rest of the answer, through the same approval and screen checks as a finished reply.
     TextDelta(&'a str),
     /// Where the next command will act, before it does.
     Aim(&'a Step),
