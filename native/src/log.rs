@@ -114,7 +114,7 @@ pub fn event(event: &Event<'_>, after: Duration) -> Option<String> {
     Some(match event {
         Event::Asking { turn } => format!("turn {turn}"),
         Event::Replied => format!("answered in {ms} ms"),
-        Event::Retrying => "the person moved the mouse; asking again".to_owned(),
+        Event::Retrying => "the mouse or desktop changed; asking again".to_owned(),
         Event::Redirected => "the person added a direction; asking again".to_owned(),
         Event::TextDelta(_) => return None,
         Event::Aim(_) => return None,

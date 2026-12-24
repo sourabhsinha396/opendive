@@ -4,7 +4,7 @@
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
@@ -12,6 +12,7 @@ use crate::command::Command;
 use crate::desktop::{Input, Screen};
 use crate::error::Error;
 use crate::executor::{Mode, Step};
+use crate::frame::Frame;
 use crate::gate::Danger;
 use crate::geometry::{Point, Scale};
 use crate::model::{Ask, Model, ModelError, Turn};
@@ -45,6 +46,9 @@ const COMES_BACK: usize = 8;
 /// How far the pointer may be from where the run left it, in the display's units, and still be
 /// taken as not moved. A mouse lying still can shiver by a unit or two.
 const SHIVER: i32 = 3;
+
+/// How often a streamed answer checks whether the desktop has changed since its picture was taken.
+const SCREEN_CHECK: Duration = Duration::from_millis(500);
 
 /// A way to stop a run from somewhere else, such as a button. A clone stops the same run.
 #[derive(Debug, Clone, Default)]
@@ -152,7 +156,7 @@ pub enum Event<'a> {
     Asking { turn: usize },
     /// The provisional reply ended, successfully or after its stream was interrupted.
     Replied,
-    /// The person moved the mouse, so the screen will be captured and asked about again.
+    /// The mouse or desktop changed while the model answered, so a fresh screen will be asked about.
     Retrying,
     /// The person added a direction, so the reply will be discarded and asked again.
     Redirected,
@@ -299,15 +303,18 @@ impl<M: Model> Agent<M> {
                 controls: &controls,
                 past: &past,
             };
-            // If the person takes the mouse while the model is answering, stop that answer and
-            // look again after they have let go. A reply based on the old picture is no longer safe.
+            // If the person takes the mouse or the desktop changes while the model answers, stop
+            // that reply and ask again from a fresh picture. Its old picture is no longer current.
             let cursor_at = session.pointer().ok();
             let mut mouse_moved = false;
+            let mut screen_changed = false;
             let stop = self.stop.clone();
             let mut streamed = String::new();
             let mut first_command = None;
             let command_ready = Cell::new(false);
             let mut redirected = false;
+            // Check immediately before the request starts, then at most twice a second while it streams.
+            let mut checked_screen = Instant::now() - SCREEN_CHECK;
             let mut should_stop = || {
                 if stop.asked() {
                     return true;
@@ -317,8 +324,14 @@ impl<M: Model> Agent<M> {
                 {
                     mouse_moved |= (now.x - before.x).abs() > SHIVER || (now.y - before.y).abs() > SHIVER;
                 }
+                if !screen_changed && checked_screen.elapsed() >= SCREEN_CHECK {
+                    checked_screen = Instant::now();
+                    if let Ok(current) = session.peek(FRAME_WIDTH) {
+                        screen_changed = frame_changed(&picture, &current);
+                    }
+                }
                 redirected |= self.said.has_words();
-                mouse_moved || command_ready.get() || redirected
+                mouse_moved || screen_changed || command_ready.get() || redirected
             };
             let reply = self.model.next_stream_until(
                 &ask,
@@ -351,12 +364,14 @@ impl<M: Model> Agent<M> {
             if self.stop.asked() {
                 return Ok(Ending::Stopped);
             }
-            if mouse_moved {
+            if mouse_moved || screen_changed {
                 on(Event::Retrying);
-                if left.is_none() {
-                    left = cursor_at;
+                if mouse_moved {
+                    if left.is_none() {
+                        left = cursor_at;
+                    }
+                    self.give_way(session, &mut left, &mut on)?;
                 }
-                self.give_way(session, &mut left, &mut on)?;
                 continue;
             }
             if redirected {
@@ -594,6 +609,39 @@ impl<M> Agent<M> {
         }
         Ok(true)
     }
+}
+
+/// Whether enough sampled screen areas changed that a streamed answer should be discarded.
+fn frame_changed(before: &Frame, after: &Frame) -> bool {
+    if before.display() != after.display() || before.size() != after.size() {
+        return true;
+    }
+    const ACROSS: u32 = 48;
+    const DOWN: u32 = 27;
+    const PIXEL_DELTA: i16 = 48;
+    let size = before.size();
+    if size.width == 0 || size.height == 0 {
+        return false;
+    }
+    let before = before.rgba();
+    let after = after.rgba();
+    let mut changed = 0;
+    for y in 0..DOWN {
+        let py = (y * size.height / DOWN).min(size.height - 1) as usize;
+        for x in 0..ACROSS {
+            let px = (x * size.width / ACROSS).min(size.width - 1) as usize;
+            let at = (py * size.width as usize + px) * 4;
+            let different = (0..3).any(|channel| {
+                (i16::from(before[at + channel]) - i16::from(after[at + channel])).abs() >= PIXEL_DELTA
+            });
+            if different {
+                changed += 1;
+            }
+        }
+    }
+    // A handful of cursor, caret, or animation pixels should not interrupt a reply. A broad
+    // change such as a dialog, navigation, or window switch means the old picture is stale.
+    changed >= (ACROSS * DOWN / 20) as usize
 }
 
 /// What is wrong with a reply that does not begin with a command, or nothing when it does.

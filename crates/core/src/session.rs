@@ -68,6 +68,17 @@ impl<S: Screen, I: Input> Session<S, I> {
         Ok(frame)
     }
 
+    /// A fresh picture without changing the frame that the current commands point at.
+    pub fn peek(&self, max_width: u32) -> Result<Frame, Error> {
+        let displays = self.screen.displays()?;
+        let display = displays
+            .iter()
+            .find(|display| display.primary)
+            .or(displays.first())
+            .ok_or(DesktopError::NoDisplay)?;
+        Ok(self.screen.capture(display)?.fit_width(max_width))
+    }
+
     /// The controls of the window in front, one a line, with their places on the last picture.
     /// Commands that follow can name them by number. Empty when they cannot be read.
     pub fn list_controls(&mut self) -> String {

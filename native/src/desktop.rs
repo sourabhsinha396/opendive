@@ -78,7 +78,7 @@ pub enum Progress {
     TextDelta(String),
     /// The provisional reply is over; its draft can be removed before the answer is handled.
     Replied,
-    /// The person moved the mouse, so the provisional answer was discarded and the screen will be asked about again.
+    /// The mouse or desktop changed, so the provisional answer was discarded and a fresh screen will be asked about.
     Retrying,
     /// The person added a direction, so the provisional answer was discarded and the task will be re-asked.
     Redirected,
