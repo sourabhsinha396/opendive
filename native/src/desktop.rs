@@ -76,8 +76,10 @@ pub enum Progress {
     Asking { turn: usize, esc: bool },
     /// Provisional text from the model, shown while its answer is still being generated.
     TextDelta(String),
-    /// The model has finished its answer; provisional text can be removed before steps are shown.
+    /// The provisional reply is over; its draft can be removed before the answer is handled.
     Replied,
+    /// The person moved the mouse, so the provisional answer was discarded and the screen will be asked about again.
+    Retrying,
     /// A command, carried out or in dry-run only shown.
     Step(Step),
     /// A line the model wrote that could not be carried out.

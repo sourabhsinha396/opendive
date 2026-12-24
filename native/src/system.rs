@@ -535,6 +535,7 @@ impl Desk {
                     self.signals.send(Signal::Call);
                 }
                 Event::Replied => self.signals.tell(Progress::Replied),
+                Event::Retrying => self.signals.tell(Progress::Retrying),
                 Event::Answered { .. } => {}
             }
         };

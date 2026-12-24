@@ -144,8 +144,10 @@ impl Consent {
 pub enum Event<'a> {
     /// The screen is being looked at and the model asked. Turns count from 1.
     Asking { turn: usize },
-    /// The model answered the turn.
+    /// The provisional reply ended, successfully or after its stream was interrupted.
     Replied,
+    /// The person moved the mouse, so the screen will be captured and asked about again.
+    Retrying,
     /// A provisional part of the model's answer. It is not executed until the full answer arrives.
     TextDelta(&'a str),
     /// Where the next command will act, before it does.
@@ -288,15 +290,39 @@ impl<M: Model> Agent<M> {
                 controls: &controls,
                 past: &past,
             };
+            // If the person takes the mouse while the model is answering, stop that answer and
+            // look again after they have let go. A reply based on the old picture is no longer safe.
+            let cursor_at = session.pointer().ok();
+            let mut mouse_moved = false;
             let stop = self.stop.clone();
+            let mut should_stop = || {
+                if stop.asked() {
+                    return true;
+                }
+                if let Some(before) = cursor_at
+                    && let Ok(now) = session.pointer()
+                {
+                    mouse_moved |= (now.x - before.x).abs() > SHIVER || (now.y - before.y).abs() > SHIVER;
+                }
+                mouse_moved
+            };
             let reply = self.model.next_stream_until(
                 &ask,
                 &mut |text| on(Event::TextDelta(text)),
-                &mut || stop.asked(),
+                &mut should_stop,
             );
+            drop(should_stop);
             // A model that is stopped while it is asked fails, but the run was only stopped.
             if self.stop.asked() {
                 return Ok(Ending::Stopped);
+            }
+            if mouse_moved {
+                on(Event::Retrying);
+                if left.is_none() {
+                    left = cursor_at;
+                }
+                self.give_way(session, &mut left, &mut on)?;
+                continue;
             }
             let reply = reply?;
             on(Event::Replied);
