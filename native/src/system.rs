@@ -280,7 +280,7 @@ impl Desktop for SystemDesktop {
     fn microphone(&self) -> Option<Microphone> {
         let saved = fs::read_to_string(self.desk.folders.microphone()).ok()?;
         let (id, name) = saved.split_once('\n')?;
-        let id = id.trim().parse().ok()?;
+        let id = id.trim().to_owned();
         let name = name.trim_end().to_owned();
         (!name.is_empty()).then_some(Microphone { id, name })
     }

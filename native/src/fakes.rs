@@ -123,7 +123,7 @@ impl Default for FakeDesktop {
         Self {
             requests: RefCell::default(),
             current: Cell::new(Mode::DryRun),
-            available_microphones: RefCell::new(vec![Microphone { id: 0, name: "Test microphone".to_owned() }]),
+            available_microphones: RefCell::new(vec![Microphone { id: "test:microphone".to_owned(), name: "Test microphone".to_owned() }]),
             selected_microphone: RefCell::default(),
             shot: RefCell::new(shot()),
             model_name: RefCell::new("test-model".to_owned()),

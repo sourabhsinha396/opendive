@@ -1,9 +1,10 @@
 //! The microphone, with `cpal`: Windows, macOS and Linux behind one call.
 
+use std::str::FromStr;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{Device, ErrorKind, FromSample, Sample, SampleFormat, SizedSample, Stream, SupportedStreamConfig};
+use cpal::{Device, DeviceId, ErrorKind, FromSample, Sample, SampleFormat, SizedSample, Stream, SupportedStreamConfig};
 use opendive_core::{DesktopError, Sound};
 
 /// The most that is kept, in seconds. Listening that nobody ended stops growing here.
@@ -12,11 +13,11 @@ const LONGEST_SECS: usize = 120;
 /// What was heard so far: for each moment one sample per channel, from -1 to 1.
 type Heard = Arc<Mutex<Vec<f32>>>;
 
-/// An input device's position in the host's list and its display name. The name is checked again
-/// when opening it, so a changed device list cannot silently select a different microphone.
+/// An input device's stable CPAL identifier and display name. The name is checked again when
+/// opening it so an identifier that is unexpectedly reused cannot silently select another device.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InputDevice {
-    pub id: usize,
+    pub id: String,
     pub name: String,
 }
 
@@ -40,20 +41,17 @@ impl Listening {
     pub fn start_with_device(selected: Option<&InputDevice>) -> Result<Self, DesktopError> {
         let host = cpal::default_host();
         let device = match selected {
-            Some(selected) => host
-                .input_devices()
-                .map_err(|error| DesktopError::Microphone(error.to_string()))?
-                .enumerate()
-                .find(|(id, device)| {
-                    *id == selected.id && device.name().is_ok_and(|name| name == selected.name)
-                })
-                .map(|(_, device)| device)
-                .ok_or_else(|| {
-                    DesktopError::Microphone(format!(
-                        "the selected input device {:?} is unavailable or moved in the device list",
-                        selected.name
-                    ))
-                })?,
+            Some(selected) => {
+                let id = DeviceId::from_str(&selected.id).map_err(failed)?;
+                host.device_by_id(&id)
+                    .filter(|device| device.name().is_ok_and(|name| name == selected.name))
+                    .ok_or_else(|| {
+                        DesktopError::Microphone(format!(
+                            "the selected input device {:?} is unavailable",
+                            selected.name
+                        ))
+                    })?
+            }
             None => host.default_input_device().ok_or(DesktopError::NoMicrophone)?,
         };
         let config = device.default_input_config().map_err(failed)?;
@@ -100,8 +98,11 @@ pub fn input_devices() -> Result<Vec<InputDevice>, DesktopError> {
         .map_err(|error| DesktopError::Microphone(error.to_string()))
         .map(|devices| {
             devices
-                .enumerate()
-                .filter_map(|(id, device)| device.name().ok().map(|name| InputDevice { id, name }))
+                .filter_map(|device| {
+                    let id = device.id().ok()?.to_string();
+                    let name = device.name().ok()?;
+                    Some(InputDevice { id, name })
+                })
                 .collect()
         })
 }
