@@ -1471,6 +1471,16 @@ fn entry_line(entry: &Entry, now: bool, s: Style) -> (String, Node, gpui_kit::An
                 .child(text.clone())
                 .into_any_element(),
         ),
+        Entry::Draft(text) => (
+            format!("Model: {text}"),
+            Node::Step { color: c.tertiary, done: false },
+            div()
+                .min_w_0()
+                .flex_1()
+                .text_color(c.secondary)
+                .child(format!("Model: {text}"))
+                .into_any_element(),
+        ),
         Entry::Spent(text) => (
             text.clone(),
             Node::Step {

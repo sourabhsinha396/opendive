@@ -146,6 +146,8 @@ pub enum Event<'a> {
     Asking { turn: usize },
     /// The model answered the turn.
     Replied,
+    /// A provisional part of the model's answer. It is not executed until the full answer arrives.
+    TextDelta(&'a str),
     /// Where the next command will act, before it does.
     Aim(&'a Step),
     /// A command, carried out or in dry-run only shown.
@@ -280,12 +282,13 @@ impl<M: Model> Agent<M> {
             on(Event::Asking { turn });
             let picture = session.look(FRAME_WIDTH)?;
             let controls = session.list_controls();
-            let reply = self.model.next(&Ask {
+            let ask = Ask {
                 goal,
                 picture: &picture,
                 controls: &controls,
                 past: &past,
-            });
+            };
+            let reply = self.model.next_stream(&ask, &mut |text| on(Event::TextDelta(text)));
             // A model that is stopped while it is asked fails, but the run was only stopped.
             if self.stop.asked() {
                 return Ok(Ending::Stopped);

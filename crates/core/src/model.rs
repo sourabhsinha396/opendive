@@ -63,6 +63,13 @@ pub trait Model {
     /// The model's reply: commands, one per line.
     fn next(&mut self, ask: &Ask<'_>) -> Result<String, ModelError>;
 
+    /// The model's reply as it arrives. Implementations that cannot stream keep the same
+    /// behavior and return the complete answer without provisional text events.
+    fn next_stream(&mut self, ask: &Ask<'_>, on_delta: &mut dyn FnMut(&str)) -> Result<String, ModelError> {
+        let _ = on_delta;
+        self.next(ask)
+    }
+
     /// What the X and Y of its commands count.
     fn scale(&self) -> Scale {
         Scale::Pixels
@@ -77,5 +84,9 @@ impl<M: Model + ?Sized> Model for Box<M> {
 
     fn scale(&self) -> Scale {
         (**self).scale()
+    }
+
+    fn next_stream(&mut self, ask: &Ask<'_>, on_delta: &mut dyn FnMut(&str)) -> Result<String, ModelError> {
+        (**self).next_stream(ask, on_delta)
     }
 }
