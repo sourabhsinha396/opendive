@@ -83,6 +83,7 @@ pub struct FakeDesktop {
     /// "stop", "listen", "stopListening", "close".
     pub requests: RefCell<Vec<String>>,
     pub current: Cell<Mode>,
+    pub voice_language: RefCell<Option<String>>,
     pub shot: RefCell<Shot>,
     /// The model goals are sent to. Empty when none is set up.
     pub model_name: RefCell<String>,
@@ -120,6 +121,7 @@ impl Default for FakeDesktop {
         Self {
             requests: RefCell::default(),
             current: Cell::new(Mode::DryRun),
+            voice_language: RefCell::default(),
             shot: RefCell::new(shot()),
             model_name: RefCell::new("test-model".to_owned()),
             refusal: RefCell::default(),
@@ -240,6 +242,17 @@ impl Desktop for FakeDesktop {
         ));
         self.current.set(mode);
         Ok(())
+    }
+
+    fn voice_language(&self) -> Option<String> {
+        self.voice_language.borrow().clone()
+    }
+
+    fn set_voice_language(&self, language: Option<&str>) -> Result<Option<String>, String> {
+        self.request(format!("setVoiceLanguage {}", language.unwrap_or("auto")));
+        let language = language.map(str::to_owned);
+        *self.voice_language.borrow_mut() = language.clone();
+        Ok(language)
     }
 
     fn model(&self) -> Result<String, String> {
