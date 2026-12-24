@@ -236,9 +236,9 @@ impl SseReply {
             return Ok(());
         }
         if !self.pending.is_empty() {
-            let line = std::str::from_utf8(&self.pending).map_err(|error| ModelError::Unreadable(error.to_string()))?;
+            let pending = std::mem::take(&mut self.pending);
+            let line = std::str::from_utf8(&pending).map_err(|error| ModelError::Unreadable(error.to_string()))?;
             self.line(line.trim_end_matches('\r'), on_delta)?;
-            self.pending.clear();
         }
         self.event(on_delta)
     }
