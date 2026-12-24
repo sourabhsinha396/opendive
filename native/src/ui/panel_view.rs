@@ -1014,7 +1014,7 @@ impl PanelView {
         );
         card = card
             .child(rule(s))
-            .child(controls::row("Voice activity", Some("Tune when speech is sent to transcription.".into()), s))
+            .child(controls::row("Voice activity", Some("Changes apply the next time you open Talk.".into()), s))
             .child(controls::row("Voice level", Some("Accept softer speech or filter quiet sounds.".into()), s).child(threshold))
             .child(controls::row("Noise filter", Some("Stronger settings reduce steady background noise.".into()), s).child(noise))
             .child(controls::row("End pause", Some("Wait for quiet before sending the phrase.".into()), s).child(pause));
