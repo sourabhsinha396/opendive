@@ -260,6 +260,14 @@ impl SystemDesktop {
             desk.signals.answer(answer);
         });
     }
+
+    fn start_listening(&self, push_to_talk: Option<Arc<AtomicBool>>) {
+        let languages = self.languages.clone();
+        self.on_a_thread(
+            move |desk| Message::Listened(desk.listen(&languages, push_to_talk)),
+            |broke| Message::Listened(Err(broke)),
+        );
+    }
 }
 
 impl Desktop for SystemDesktop {
@@ -399,14 +407,6 @@ impl Desktop for SystemDesktop {
     fn push_to_talk_up(&self) {
         self.desk.push_to_talk_held.store(false, Ordering::Relaxed);
         self.stop_listening();
-    }
-
-    fn start_listening(&self, push_to_talk: Option<Arc<AtomicBool>>) {
-        let languages = self.languages.clone();
-        self.on_a_thread(
-            move |desk| Message::Listened(desk.listen(&languages, push_to_talk)),
-            |broke| Message::Listened(Err(broke)),
-        );
     }
 
     fn get_voice(&self) {
